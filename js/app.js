@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=278';
-import * as R from './rules.js?v=278';
-import { importHistory } from './importer.js?v=278';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=278';
+import { createBackend } from './data.js?v=279';
+import * as R from './rules.js?v=279';
+import { importHistory } from './importer.js?v=279';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=279';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -194,7 +194,7 @@ function App() {
       ${view === 'board' && (phone ? html`<${PhoneAds} ...${ctx} />` : saleTabOn ? html`<${SalePage} ...${ctx} sale=${saleTabSale(data)} />` : html`<${Board} key=${product.id} ...${ctx} stage=${stage} setStage=${setStage} />`)}
       ${view === 'archive' && html`<${Archive} key=${product.id} ...${ctx} />`}
       ${view === 'today' && !phone && html`<${TodoCheckins} data=${data} reload=${reload} say=${say} compact=${true} />`}
-      ${view === 'today' && !phone && look === 'stocks' && saleOn(data) && html`<${SaleAds} data=${data} sale=${saleOn(data)} setModal=${setModal} />`}
+      ${view === 'today' && !phone && look === 'stocks' && saleOn(data) && html`<${SaleAds} data=${data} sale=${saleOn(data)} setModal=${setModal} canHide=${true} />`}
       ${view === 'today' && !phone && html`<${PlanStrip} data=${data} setView=${setView} />`}
       ${view === 'today' && !phone && html`<${CloseCalls} data=${data} setView=${setView} />`}
       ${view === 'today' && html`<${Today} ...${ctx} setPid=${setPid} />`}
@@ -2146,7 +2146,7 @@ function StocksOverview(p) {
       <div class="phkpis">${kp.map(([a, b, c]) => html`<div class="panel"><span class="tiny muted">${a}</span><b class=${c}>${b}</b></div>`)}</div>
       <${TodoCheckins} data=${data} reload=${p.reload} say=${p.say} compact=${true} />
       <${CloseCalls} data=${data} setView=${p.setView} />
-      <${SaleAds} data=${data} sale=${saleOn(data)} setModal=${setModal} compact=${true} />
+      <${SaleAds} data=${data} sale=${saleOn(data)} setModal=${setModal} compact=${true} canHide=${true} />
       ${todo.length > 0 && html`<section class="panel phlist"><div class="row"><h2>Needs you · ${todo.length}</h2></div>${(tradesAll ? todo : todo.slice(0, 4)).map(prow)}${todo.length > 4 && html`<button class="link small" style="align-self:flex-start;margin-top:6px" onClick=${() => setTradesAll(!tradesAll)}>${tradesAll ? 'Show less' : `Show ${todo.length - 4} more`}</button>`}</section>`}
       ${mains.length > 0 && html`<section class="panel phlist"><div class="row"><h2>Main · last 7 days</h2><span class="spacer"></span><button class="link small" onClick=${() => { lsSet('adlab-ph-stage', 'main'); p.setView('board'); }}>All ›</button></div>${mains.map(wrow)}</section>`}
       ${tests.length > 0 && html`<section class="panel phlist"><div class="row"><h2>Testing</h2><span class="spacer"></span><button class="link small" onClick=${() => { lsSet('adlab-ph-stage', 'testing'); p.setView('board'); }}>All ›</button></div>${tests.map(wrow)}</section>`}
@@ -2996,7 +2996,7 @@ function CloseCalls({ data, setView }) {
   const when = { day: 'Yesterday', week: 'Last week', month: 'Last month', year: 'Last year' };
   const kind = (c) => c.name.replace(/^(Most|Best|Biggest|Lowest|Longest) /, (m) => m.toLowerCase());
   const go = (g) => { lsSet('adlab-sk-gtab', 'records'); lsSet('adlab-rec-tab', g); setView(LOOK === 'stocks' ? 'goal' : 'records'); };
-  const beatRow = (e) => { const w = e.group === 'mile' || e.group === 'year' ? 'Yesterday' : when[e.group];
+  const beatRow = (e) => { const mg = e.group === 'mile' ? String(e.rk || '').replace('mile_', '') : null, w = mg && when[mg] && mg !== 'year' ? when[mg] : e.group === 'mile' || e.group === 'year' ? 'Yesterday' : when[e.group];
     if (e.group === 'mile') return html`${w}: <b>${e.name[0].toLowerCase() + e.name.slice(1)}</b> ever: <b>${e.value}</b>.`;
     if (/^y_pass/.test(e.rk)) return html`${w} ${e.when.slice(0, 4)} <b>${e.name[0].toLowerCase() + e.name.slice(1)}</b>: <b>${e.value}${recUnitN(e.rk, e.value)}</b> (all of last year: ${e.old}).`;
     return html`${w} set a <b>new record</b> for ${kind(e)}: <b>${e.value}${recUnitN(e.rk, e.value)}</b> (old ${e.old}${e.oldWhen ? ' · ' + e.oldWhen : ''}${e.pct != null ? `, ${e.lower ? e.pct + '% lower' : '+' + e.pct + '%'}` : ''}).`; };
@@ -5650,7 +5650,7 @@ function PlanPage(ctx) {
         ${x.noTick ? html`<i class=${'dot t-' + x.c}></i>` : html`<button class=${'pltick' + (x.done ? ' on' : '')} disabled=${x.byApp} onClick=${() => tick(x)}>${x.skipped ? '–' : x.done ? '✓' : ''}</button>`}</div>`; };
     return html`<div class="phplan">
       <div class="row"><h1 style="font-size:26px;margin:0">Plan</h1><span class="spacer"></span><button class="btn sm" onClick=${() => setModal({ type: PlanEdit, props: {} })}>Edit</button><button class="btn sm primary" onClick=${() => setModal({ type: PlanTask, props: {} })}>+ To-do</button></div>
-      ${sales.map((x) => html`<${SaleAds} data=${data} sale=${x} setModal=${setModal} compact=${true} />`)}
+      ${sales.map((x) => html`<${SaleAds} data=${data} sale=${x} setModal=${setModal} compact=${true} canHide=${true} />`)}
       <${TodoCheckins} data=${data} reload=${reload} say=${say} />
       <section class="panel phlist"><h2>Coming up</h2>${groups.length ? groups.map((g) => html`<div class=${'phwkl' + (g.k === 'late' ? ' late' : '')}>${g.lbl}</div>${g.items.map(arow)}`) : html`<div class="empty">Nothing planned. Tap + To-do to add something.</div>`}
         ${doneList.length > 0 && html`<button class="link small" style="align-self:flex-start;margin-top:8px" onClick=${() => setShowDone(!showDone)}>${showDone ? 'Hide completed' : `Completed (${doneList.length})`}</button>`}
@@ -5662,7 +5662,7 @@ function PlanPage(ctx) {
   return html`
     <div class="row" style="flex-wrap:wrap;gap:10px"><h1 style="font-size:30px">Plan</h1><span class="small muted">which product gets the test slots, and when</span><span class="spacer"></span><button class="btn" onClick=${() => setModal({ type: PlanTask, props: {} })}>+ Add to-do</button><button class="btn" onClick=${() => setModal({ type: PlanEdit, props: {} })}>Edit plan</button></div>
     ${plan.isDefault && html`<div class="status live small">This is the plan you described: Long Sleeve now, Thermal (3) + Crew (1) Nov 16, Black Friday, Crew Dec 2, then V-Neck once Thermal is stable. Change anything in Edit plan.</div>`}
-    <${SaleAds} data=${data} sale=${saleOn(data)} setModal=${setModal} />
+    <${SaleAds} data=${data} sale=${saleOn(data)} setModal=${setModal} canHide=${true} />
     <${TodoCheckins} data=${data} reload=${reload} say=${say} />
     <section class="panel"><div class="row"><h2 style="margin:0">Next 6 weeks</h2><span class="spacer"></span><span class="tiny muted">your test slots are shared by all products · dashed = estimated</span></div>
       <${PlanBar} data=${data} plan=${plan} w0=${w0} days=${days} onTickTodo=${(x) => tick(x)} onTick=${(id) => act((p2) => { const t = p2.steps.find((x) => x.id === id); if (t) { t.done = !t.done; t.doneOn = t.done ? td : null; } }, 'Updated')} onEdit=${() => setModal({ type: PlanEdit, props: {} })} /></section>
@@ -5754,15 +5754,19 @@ const saleLastDay = (s) => (s.end && s.start && s.end > s.start ? R.addDays(s.en
 function saleAdDone(data, a) { const t = a.tags || {}; if (t.off || !t.sale) return true; const st = planOf(data).steps.find((x) => x.id === t.sale); return !st || saleLastDay(st) < R.today(); }
 function saleTabSale(data) { const td = R.today(); return planOf(data).steps.filter((x) => x.kind === 'sale' && x.end && R.addDays(x.end, 7) >= td && x.start <= R.addDays(td, 14)).sort((a, b) => a.start.localeCompare(b.start))[0] || null; }
 function saleOn(data) { const td = R.today(); return planOf(data).steps.filter((x) => x.kind === 'sale' && x.end && x.end >= R.addDays(td, -2) && x.start <= R.addDays(td, 14)).sort((a, b) => a.start.localeCompare(b.start))[0] || null; }
-function SaleAds({ data, sale, setModal, compact, noList }) {
-  if (!sale) return null;
+const SALE_HIDE = 'adlab-sale-hidden';
+const saleHidden = (id) => { try { return JSON.parse(localStorage.getItem(SALE_HIDE) || '[]').includes(id); } catch (e) { return false; } };
+function SaleAds({ data, sale, setModal, compact, noList, canHide }) {
+  const [, bump] = useState(0);
+  if (!sale || (canHide && saleHidden(sale.id))) return null;
+  const hide = () => { try { const l = JSON.parse(localStorage.getItem(SALE_HIDE) || '[]'); localStorage.setItem(SALE_HIDE, JSON.stringify([...l, sale.id].slice(-30))); } catch (e) {} bump((x) => x + 1); };
   const td = R.today(), ads = data.ads.filter((a) => a.stage === 'seasonal' && (a.tags || {}).sale === sale.id);
   const pOf = (a) => data.products.find((x) => x.id === a.product_id) || {};
   const rows = ads.map((a) => ({ a, t: sumRows(rowsForAd(a, data.meta_days).filter((r) => r.day >= sale.start && r.day <= sale.end)) })).sort((x, y) => (!!(x.a.tags || {}).off - !!(y.a.tags || {}).off) || y.t.spend - x.t.spend);
   const tot = rows.reduce((m, x) => ({ spend: m.spend + x.t.spend, revenue: m.revenue + x.t.revenue, purchases: m.purchases + x.t.purchases }), { spend: 0, revenue: 0, purchases: 0 });
   const left = R.daysBetween(td, sale.start), on = td >= sale.start && td <= saleLastDay(sale);
   const nm = (a) => a.base_name.replace(/^(IMG|VID|CAR|Image|Video|Carousel)\s*[|–-]\s*/i, '');
-  return html`<section class="panel saleads"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="sig sig-hold">SALE</span><h2 style="margin:0">${sale.name || 'Sale'} ads</h2><span class="spacer"></span><span class="small muted">${on ? 'on now' : left > 0 ? `starts in ${left} day${left === 1 ? '' : 's'}` : 'ended'} · ${mdLabel(sale.start)}–${mdLabel(saleLastDay(sale))}</span></div>
+  return html`<section class="panel saleads"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="sig sig-hold">SALE</span><h2 style="margin:0">${sale.name || 'Sale'} ads</h2><span class="spacer"></span><span class="small muted">${on ? 'on now' : left > 0 ? `starts in ${left} day${left === 1 ? '' : 's'}` : 'ended'} · ${mdLabel(sale.start)}–${mdLabel(saleLastDay(sale))}</span>${canHide && html`<button class="salex" title="Hide this card (the sale's tab in Portfolio stays)" aria-label="Hide" onClick=${hide}>×</button>`}</div>
     ${rows.length ? html`${tot.spend > 0 && html`<div class="saletot"><div><span class="tiny muted">Spent</span><b>${R.money0(tot.spend)}</b></div><div><span class="tiny muted">Purchases</span><b>${Math.round(tot.purchases)}</b></div><div><span class="tiny muted">ROAS</span><b class=${tot.revenue / tot.spend >= 2.85 ? 'pos' : 'neg'}>${R.xroas(tot.revenue / tot.spend)}</b></div><div><span class="tiny muted">CPA</span><b>${tot.purchases ? R.money(tot.spend / tot.purchases) : '—'}</b></div></div>`}
       ${!noList && rows.filter((x) => !(x.a.tags || {}).off).map(({ a, t }) => html`<button class=${'phad' + ((a.tags || {}).off ? ' saleoff' : '')} onClick=${() => setModal({ type: AdDetail, props: { adId: a.id } })}><${Media} path=${a.media_path} type=${a.media_type} poster=${a.tags && a.tags.poster} cls="sm" />
         <span class="phadn"><b>${nm(a)}</b><span class="tiny muted">${(a.tags || {}).off ? html`<b class="neg">Off ${mdLabel(a.tags.off)}</b> · ` : ''}${a.format === 'carousel' ? 'Carousel' : a.format === 'video' ? 'Video' : 'Image'}${t.spend ? ` · ${R.money0(t.spend)} · ${Math.round(t.purchases)} buys` : ' · no spend yet'}</span></span>${t.spend ? roasPill(t.revenue / t.spend) : html`<span class="muted">›</span>`}</button>`)}
