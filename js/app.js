@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=279';
-import * as R from './rules.js?v=279';
-import { importHistory } from './importer.js?v=279';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=279';
+import { createBackend } from './data.js?v=280';
+import * as R from './rules.js?v=280';
+import { importHistory } from './importer.js?v=280';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=280';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -760,6 +760,7 @@ function Archive(ctx) {
     ${LOOK === 'stocks' && html`<${StockArchiveTop} data=${data} product=${product} />`}
     <${Toolbar} b=${b} data=${data} product=${product} sel=${sel} setSel=${setSel} />
     ${!searching && folder === 'ideas' && html`<${IdeaDrop} product=${product} reload=${ctx.reload} say=${ctx.say} />`}
+    ${!searching && folder === 'seasonal' && html`<${PastSales} data=${data} setModal=${ctx.setModal} />`}
     ${searching ? html`<div class="small muted">${list.length} match${list.length === 1 ? '' : 'es'} across the archive</div>` : html`<div class="small muted">${hint[folder]}</div>`}
     ${searching ? html`<div class=${LOOK === 'stocks' ? 'skgrid' : 'agrid'}>${list.map((ad) => html`<${Card} key=${ad.id} ad=${ad} ...${cardCtx(ad)} showStage />`)}</div>`
       : html`<div class="stack skrows"><${CardGroupsSel} key=${folder} stageKey=${folder} list=${list} ctx=${cctx} cardCtx=${cardCtx} limit=${12} grid=${LOOK === 'stocks' ? 'skgrid' : 'agrid'} /></div>`}
@@ -2065,7 +2066,7 @@ function PhoneMore(ctx) {
   const goal = (t) => { lsSet('adlab-sk-gtab', t); setView('goal'); };
   const items = [['▥', 'Stats', 'Month by month, sales and profit', () => setView('stats')], ['★', 'Records', 'Your best days, weeks and months', () => setView('records')],
     ['🏆', 'Trophy room', 'Trophies and your level', () => goal('room')], ['▦', 'Calendar', 'Every day you entered', () => goal('calendar')], ['⛳', 'Milestones', 'The long game and its checks', () => goal('milestones')],
-    ['⌛', 'History', 'Every ad you ran, by result', () => setView('archive')], ['✎', 'Journal', 'Learnings, changes and decisions', () => setView('learn')], ['⚙', 'Rules', 'Testing rules, break-even and costs', () => setView('rules')], ['$', 'Apps and subscriptions', `${R.money(R.num(R.storeEcon().fixedMonthly) || 0)}/month · change the list`, () => ctx.setModal({ type: AppsForm, props: {} })]];
+    ['⌛', 'History', 'Every ad you ran, by result', () => setView('archive')], ['%', 'Past sales', 'Black Friday and other sales: results', () => { lsSet('adlab-folder', 'seasonal'); setView('archive'); }], ['✎', 'Journal', 'Learnings, changes and decisions', () => setView('learn')], ['⚙', 'Rules', 'Testing rules, break-even and costs', () => setView('rules')], ['$', 'Apps and subscriptions', `${R.money(R.num(R.storeEcon().fixedMonthly) || 0)}/month · change the list`, () => ctx.setModal({ type: AppsForm, props: {} })]];
   return html`<div class="phmore"><h1 style="font-size:26px;margin:0 0 10px">More</h1>
     <section class="panel phlist">${items.map(([ic, t, d, f]) => html`<button class="phli" onClick=${f}><span class="phic">${ic}</span><span><b>${t}</b><span class="tiny muted">${d}</span></span><span class="spacer"></span><span class="muted">›</span></button>`)}</section>
     <div class="sklbl" style="margin:18px 2px 8px">Settings and data</div>
@@ -2527,9 +2528,14 @@ function trophySets({ data, dm, cm, months, stage, curYm, auto }) {
       && !straight(a)).map((a) => a.id)]), tested = testedIds.size, winners = data.ads.filter((a) => ['bench', 'main', 'exhausted'].includes(a.stage) || a.result === 'pass' || a.result === 'strong_pass').length;
   const bestDay = [...dm.values()].reduce((mx, v) => Math.max(mx, v.profit), 0), bestMonth = Math.max(0, ...months.filter((x) => x.actual != null).map((x) => x.actual));
   const five = tests1.some((t) => { const ad = data.ads.find((a) => a.id === t.ad_id); const r = ad && runsFor(t, ad, data); return r && r.d7 && r.d7.roas >= 5; });
+  // All Main campaigns combined, from the start of the season to the last day in your files, against their combined break-even
+  // (each product's break-even weighted by how much it spent).
+  const seasonMain = (() => { let sp = 0, rev = 0, beW = 0; const last = lastMetaDay(data) || R.today();
+    for (const p of data.products.filter((x) => !x.archived)) { const t = sumRows(mainCampaignRows(data, p).filter((r) => r.day >= stage.from && r.day <= last)); const pbe = R.econOf(p).opBE; if (!t.spend || !pbe) continue; sp += t.spend; rev += t.revenue; beW += pbe * t.spend; }
+    return sp ? { roas: rev / sp, be: beW / sp } : null; })();
   const season = [
     ['B', '10-day file streak', Math.min(10, bestStreak), 10], ['B', 'Found a 5x winner', five ? 1 : 0, 1], ['S', `${stage.ms.length > 1 ? '2 tested backups on the Bench' : 'Backup on the Bench'}`, auto.bench2 ? 2 : data.ads.filter((a) => a.product_id === crew.id && a.stage === 'bench').length, 2],
-    ['S', 'Every Main above break-even (last 7 days)', auto.mainBE ? 1 : 0, 1], ['S', '3 green weeks in a row', (() => { let n = 0, bestN = 0; for (let d = stage.from; d <= R.today(); d = R.addDays(d, 7)) { const w = sumRange(dm, d, R.addDays(d, 6)); if (w.days >= 5 && w.profit > 0) { n++; bestN = Math.max(bestN, n); } else if (w.days >= 5) n = 0; } return bestN; })(), 3],
+    ['S', seasonMain ? `All Mains combined above break-even this season (${R.xroas(seasonMain.roas)} vs ${R.xroas(seasonMain.be)})` : 'All Mains combined above break-even this season', seasonMain && seasonMain.roas >= seasonMain.be ? 1 : 0, 1], ['S', '3 green weeks in a row', (() => { let n = 0, bestN = 0; for (let d = stage.from; d <= R.today(); d = R.addDays(d, 7)) { const w = sumRange(dm, d, R.addDays(d, 6)); if (w.days >= 5 && w.profit > 0) { n++; bestN = Math.max(bestN, n); } else if (w.days >= 5) n = 0; } return bestN; })(), 3],
     ['G', `A ${R.money0(stage.profit[1])} month (stretch)`, Math.round(Math.max(0, ...months.filter((x) => x.ym >= stage.from.slice(0, 7) && x.ym <= stage.to.slice(0, 7) && x.actual != null).map((x) => x.actual))), stage.profit[1]],
   ];
   stage.ms.filter(([, , how]) => how === 'manual').forEach(([k, l]) => season.push(['G', l, (R.storeEcon().goalChecks || {})[k] ? 1 : 0, 1]));
@@ -5772,7 +5778,7 @@ function SaleAds({ data, sale, setModal, compact, noList, canHide }) {
         <span class="phadn"><b>${nm(a)}</b><span class="tiny muted">${(a.tags || {}).off ? html`<b class="neg">Off ${mdLabel(a.tags.off)}</b> · ` : ''}${a.format === 'carousel' ? 'Carousel' : a.format === 'video' ? 'Video' : 'Image'}${t.spend ? ` · ${R.money0(t.spend)} · ${Math.round(t.purchases)} buys` : ' · no spend yet'}</span></span>${t.spend ? roasPill(t.revenue / t.spend) : html`<span class="muted">›</span>`}</button>`)}
     ${rows.some((x) => (x.a.tags || {}).off) && html`<div class="tiny muted" style="margin-top:4px">${rows.filter((x) => (x.a.tags || {}).off).length} turned off: ${rows.filter((x) => (x.a.tags || {}).off).map((x) => nm(x.a)).join(', ')} · in History → Seasonal (still counted in the totals above)</div>`}`
     : html`<div class="small muted">Add the ads you made for this sale. They're kept out of your tests and Main, so they don't mess up those numbers.</div>`}
-    <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm primary" onClick=${() => setModal({ type: AdForm, props: { mode: 'new', saleId: sale.id } })}>+ Add ${sale.name || 'sale'} ad</button>${!compact && rows.length > 0 && html`<span class="tiny muted">Numbers come from your Meta files, ${mdLabel(sale.start)} on. Copies in Ads Manager ("… | Nov 26", "- Copy") count for the same ad.</span>`}</div></section>`;
+    <div class="row" style="gap:8px;margin-top:8px">${td <= saleLastDay(sale) && html`<button class="btn sm primary" onClick=${() => setModal({ type: AdForm, props: { mode: 'new', saleId: sale.id } })}>+ Add ${sale.name || 'sale'} ad</button>`}${!compact && rows.length > 0 && html`<span class="tiny muted">Numbers come from your Meta files, ${mdLabel(sale.start)} on. Copies in Ads Manager ("… | Nov 26", "- Copy") count for the same ad.</span>`}</div></section>`;
 }
 
 // The sale's own page in Portfolio: the store during the sale vs before it, the sale ads, and day by day.
@@ -5808,14 +5814,29 @@ function SalePage(ctx) {
       ${tile('MER (all ads)', S.spend ? R.xroas(S.sales / S.spend) : '—', html`${R.money0(S.spend)} spent · before ${B.spend ? R.xroas(B.sales / B.spend) : '—'}`)}
     </section>` : html`<section class="panel"><div class="small muted">${n > 0 ? 'No Shopify numbers for the sale days yet. Press Sync Shopify on Stats (it also syncs when you open the app).' : 'Store numbers show here from the first day of the sale.'} They'll be compared with the ${before.length} days just before it.</div></section>`}
     <${SaleAds} data=${data} sale=${sale} setModal=${setModal} noList=${true} />
-    ${strays.length > 0 && html`<section class="panel"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="small">Added a ${sale.name || 'sale'} ad the normal way and it landed under a product? Move it here:</span>
+    ${strays.length > 0 && td <= sEnd && html`<section class="panel"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="small">Added a ${sale.name || 'sale'} ad the normal way and it landed under a product? Move it here:</span>
       <select class="inp" style="max-width:360px" value=${mv} onChange=${(e) => setMv(e.target.value)}><option value="">Pick the ad…</option>${strays.map((a) => html`<option value=${a.id}>${a.base_name} (${(data.products.find((p) => p.id === a.product_id) || {}).name} · ${skName(a.stage)})</option>`)}</select>
       <button class="btn sm primary" disabled=${!mv} onClick=${moveIn}>Move to ${sale.name || 'sale'}</button></div></section>`}
-    ${saleAds.some((a) => !(a.tags || {}).off) && html`<section class="panel"><h2>The ads</h2><div class="skgrid">${saleAds.filter((a) => !(a.tags || {}).off).map((ad) => html`<${Card} key=${ad.id} ad=${ad} ...${ctx} />`)}</div></section>`}
+    ${saleAds.some((a) => td > sEnd || !(a.tags || {}).off) && html`<section class="panel"><h2>The ads</h2><div class="skgrid">${saleAds.filter((a) => td > sEnd || !(a.tags || {}).off).map((ad) => html`<${Card} key=${ad.id} ad=${ad} ...${ctx} />`)}</div></section>`}
     ${n > 0 && html`<section class="panel"><h2>Day by day</h2><div class="tablewrap"><table class="sktable"><thead><tr><th>Day</th><th>Sales</th><th>Orders</th><th>All ad spend</th><th>MER</th><th>Sale ads spend</th><th>Sale ads ROAS</th></tr></thead>
       <tbody>${byDay.map((x) => html`<tr><td>${R.parseDay(x.d).toLocaleDateString('en-US', { weekday: 'short' })} ${mdLabel(x.d)}</td><td>${x.sl == null ? '—' : R.money0(x.sl)}</td><td>${x.orders == null ? '—' : x.orders}</td><td>${R.money0(x.sp)}</td><td>${x.mer == null ? '—' : R.xroas(x.mer)}</td><td>${x.saleSp ? R.money0(x.saleSp) : '—'}</td><td>${x.saleRoas == null ? '—' : roasPill(x.saleRoas)}</td></tr>`)}</tbody></table></div>
       <div class="tiny muted">Sales and orders from Shopify (tax included, refunds out). Ad spend from your Meta files, so it needs the file for that day.</div></section>`}
   </div>`;
+}
+
+// Every sale in your Plan that has ended, with its totals; opens the full sale page. Kept forever in History → Seasonal.
+function PastSales({ data, setModal }) {
+  const td = R.today(), sales = planOf(data).steps.filter((x) => x.kind === 'sale' && x.start && x.end && saleLastDay(x) < td).sort((a, b) => b.start.localeCompare(a.start));
+  if (!sales.length) return null;
+  return html`<section class="panel phlist"><h2>Past sales</h2>${sales.map((sl) => { const ads = data.ads.filter((a) => a.stage === 'seasonal' && (a.tags || {}).sale === sl.id);
+      const t = sumRows(ads.flatMap((a) => rowsForAd(a, data.meta_days)).filter((r) => r.day >= sl.start && r.day <= sl.end));
+      const shop = data.shop_days.filter((r) => r.day >= sl.start && r.day <= saleLastDay(sl)), sales2 = shop.reduce((m, r) => m + (+r.gross || 0) - (+r.refunds || 0), 0), orders = shop.reduce((m, r) => m + (+r.orders || 0), 0);
+      return html`<button class="phli" onClick=${() => setModal({ type: SaleModal, props: { saleId: sl.id } })}><span class="phic">%</span><span><b>${sl.name || 'Sale'} · ${mdLabel(sl.start)}–${mdLabel(saleLastDay(sl))} ${sl.start.slice(0, 4)}</b>
+        <span class="tiny muted">${shop.length ? `${R.money0(sales2)} sales · ${orders} orders · ` : ''}${ads.length} ad${ads.length === 1 ? '' : 's'}${t.spend ? ` · ${R.money0(t.spend)} spent · ${R.xroas(t.revenue / t.spend)} ROAS` : ''}</span></span><span class="spacer"></span><span class="muted">›</span></button>`; })}</section>`;
+}
+function SaleModal(ctx) {
+  const sale = planOf(ctx.data).steps.find((x) => x.id === ctx.saleId);
+  return html`<${Modal} wide title=${sale ? `${sale.name || 'Sale'} ${sale.start.slice(0, 4)}` : 'Sale'} sub=${sale ? `${mdLabel(sale.start)}–${mdLabel(saleLastDay(sale))}` : ''} onClose=${ctx.close}><${SalePage} ...${ctx} sale=${sale} /><//>`;
 }
 
 // Check-ins: once a to-do's day comes (its end day, if it spans days) and it isn't ticked, ask about it
