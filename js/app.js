@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=283';
-import * as R from './rules.js?v=283';
-import { importHistory } from './importer.js?v=283';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=283';
+import { createBackend } from './data.js?v=284';
+import * as R from './rules.js?v=284';
+import { importHistory } from './importer.js?v=284';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=284';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -5709,7 +5709,7 @@ function PlanEdit({ data, close, reload, say }) {
   const del = (i) => setP({ ...p, steps: p.steps.filter((_, k) => k !== i) });
   const add = () => setP({ ...p, steps: [...p.steps, { id: 'p' + Date.now(), pid: prods[0].id, kind: 'test', start: R.addDays(R.today(), 7), days: 7, slots: 3 }] });
   const save = async () => { setBusy(true); await savePlan({ ...p, steps: [...p.steps].sort((a, b) => (a.start || '9').localeCompare(b.start || '9')) }, reload); setBusy(false); close(); say('Plan saved'); };
-  const nd = p.need || NEED_DEFAULT, setN = (k, v) => setP({ ...p, need: { ...nd, [k]: v } });
+  const nd = { ...NEED_DEFAULT, ...(p.need || {}) }, setN = (k, v) => setP({ ...p, need: { ...nd, [k]: v } });
   // Finished steps fold away: done to-dos, sales that are over, and test launches more than 2 weeks ago. They're kept, just out of the way.
   const td = R.today(), [showPast, setShowPast] = useState(false);
   const isPast = (s) => (s.kind === 'task' ? !!s.done && (s.end || s.start || td) < td : s.kind === 'sale' ? !!s.end && saleLastDay(s) < td : !!s.start && !s.when && R.addDays(s.start, 14) < td);
@@ -5717,29 +5717,37 @@ function PlanEdit({ data, close, reload, say }) {
   return html`<${Modal} wide title="Edit plan" sub="Steps in any order; they’re sorted by date when you save" onClose=${close}>
     <div class="stack" style="gap:8px">
       ${nPast > 0 && html`<button class="link small" style="align-self:flex-start" onClick=${() => setShowPast(!showPast)}>${showPast ? 'Hide' : 'Show'} ${nPast} finished step${nPast === 1 ? '' : 's'}</button>`}
-      ${p.steps.map((s, i) => (!showPast && isPast(s) ? null : html`<div class=${'pled' + (isPast(s) ? ' past' : '')}>
-        <div class="row" style="gap:4px"><button class="btn sm ghost" onClick=${() => move(i, -1)} aria-label="Up">↑</button><button class="btn sm ghost" onClick=${() => move(i, 1)} aria-label="Down">↓</button></div>
-        <select class="inp" value=${s.kind === 'sale' ? 'sale' : s.kind === 'task' ? 'task' : s.pid} onChange=${(e) => (e.target.value === 'sale' ? up(i, { kind: 'sale', pid: null, name: s.name || 'Black Friday', start: s.start || R.today(), end: s.end || R.addDays(s.start || R.today(), 6), when: null }) : e.target.value === 'task' ? up(i, { kind: 'task', pid: null, when: null, name: s.name || '', start: s.start || R.today(), end: null, lane: s.lane || null, done: false }) : up(i, { kind: 'test', pid: e.target.value, days: s.days || 7, slots: s.slots || 3 }))}>
-          ${prods.map((x) => html`<option value=${x.id}>${x.name} · test</option>`)}<option value="sale">Sale (tests paused)</option><option value="task">To-do</option></select>
-        ${s.kind === 'task' ? html`<input class="inp" value=${s.name || ''} placeholder="What needs doing" onInput=${(e) => up(i, { name: e.target.value })} />
-            <label class="f"><span>Day / from</span><input class="inp" type="date" value=${s.start} onInput=${(e) => up(i, { start: e.target.value })} /></label><label class="f"><span>To (optional)</span><input class="inp" type="date" value=${s.end || ''} onInput=${(e) => up(i, { end: e.target.value || null })} /></label>
-            <select class="inp" value=${s.lane || ''} onChange=${(e) => up(i, { lane: e.target.value || null })}>${p.steps.filter((x) => x.kind === 'sale').map((x) => html`<option value=${'sale:' + x.id}>Row: ${x.name || 'Sale'}</option>`)}${prods.map((x) => html`<option value=${x.id}>Row: ${x.name}</option>`)}<option value="">Row: To-dos</option></select>
-            <label class="chk"><input type="checkbox" checked=${!!s.done} onChange=${(e) => up(i, { done: e.target.checked })} /> Done</label>`
-        : s.kind === 'sale' ? html`<input class="inp" value=${s.name || ''} placeholder="Sale name" onInput=${(e) => up(i, { name: e.target.value })} />
-            <input class="inp" value=${s.offer || ''} placeholder="The offer, e.g. 15% off sitewide" onInput=${(e) => up(i, { offer: e.target.value })} style="min-width:220px" />
-            <label class="f"><span>Last test launch</span><input class="inp" type="date" value=${s.lastLaunch || (s.start ? R.addDays(s.start, -8) : '')} onInput=${(e) => up(i, { lastLaunch: e.target.value || null })} /></label>
-            <label class="f"><span>From</span><input class="inp" type="date" value=${s.start} onInput=${(e) => up(i, { start: e.target.value })} /></label><label class="f"><span>Off the morning of</span><input class="inp" type="date" value=${s.end} onInput=${(e) => up(i, { end: e.target.value })} /></label>`
-          : html`<select class="inp" value=${s.when ? 'stable:' + s.when.pid : 'date'} onChange=${(e) => (e.target.value === 'date' ? up(i, { when: null, start: s.start || R.addDays(R.today(), 7) }) : up(i, { when: { type: 'stable', pid: e.target.value.slice(7) }, start: null }))}>
-              <option value="date">Starts on a date</option>${prods.filter((x) => x.id !== s.pid).map((x) => html`<option value=${'stable:' + x.id}>When ${x.name} is stable</option>`)}</select>
-            ${s.when ? html`<span class="tiny muted">stable = 2 weeks in Main above break-even</span>` : html`<label class="f"><span>Starts</span><input class="inp" type="date" value=${s.start} onInput=${(e) => up(i, { start: e.target.value })} /></label>`}
-            <label class="f"><span>Slots</span><input class="inp" inputmode="numeric" value=${s.slots || 3} onInput=${(e) => up(i, { slots: Math.max(1, Math.min(6, +e.target.value || 1)) })} /></label>`}
-        <button class="btn sm danger" onClick=${() => del(i)}>Delete</button></div>`))}
+      ${p.steps.map((s, i) => { if (!showPast && isPast(s)) return null;
+        const pr = s.kind === 'test' || (!s.kind && s.pid) ? prods.find((x) => x.id === s.pid) : null, dot = s.kind === 'sale' ? 'sale' : s.kind === 'task' ? 'task' : 'k-' + ((pr || {}).kind || 'other');
+        const F = (label, el, wide) => html`<label class=${'f' + (wide === true ? ' wide' : wide ? ' ' + wide : '')}><span>${label}</span>${el}</label>`;
+        return html`<div class=${'pled' + (isPast(s) ? ' past' : '')}>
+        <div class="pledtop"><i class=${'tdot ' + dot}></i><select class="inp pledkind" value=${s.kind === 'sale' ? 'sale' : s.kind === 'task' ? 'task' : s.pid} onChange=${(e) => (e.target.value === 'sale' ? up(i, { kind: 'sale', pid: null, name: s.name || 'Black Friday', start: s.start || R.today(), end: s.end || R.addDays(s.start || R.today(), 6), when: null }) : e.target.value === 'task' ? up(i, { kind: 'task', pid: null, when: null, name: s.name || '', start: s.start || R.today(), end: null, lane: s.lane || null, done: false }) : up(i, { kind: 'test', pid: e.target.value, days: s.days || 7, slots: s.slots || 3 }))}>
+          ${prods.map((x) => html`<option value=${x.id}>${x.name} · test</option>`)}<option value="sale">Sale (tests paused)</option><option value="task">To-do</option></select>${isPast(s) && html`<span class="tiny muted">finished</span>`}<span class="spacer"></span>
+          <button class="iconbtn" onClick=${() => move(i, -1)} aria-label="Move up" title="Move up">↑</button><button class="iconbtn" onClick=${() => move(i, 1)} aria-label="Move down" title="Move down">↓</button><button class="iconbtn danger" onClick=${() => del(i)} aria-label="Delete" title="Delete">✕</button></div>
+        <div class="pledbody">${s.kind === 'task' ? html`
+            ${F('To-do', html`<input class="inp" value=${s.name || ''} placeholder="What needs doing" onInput=${(e) => up(i, { name: e.target.value })} />`, true)}
+            ${F('Day / from', html`<input class="inp" type="date" value=${s.start} onInput=${(e) => up(i, { start: e.target.value })} />`)}
+            ${F('To (optional)', html`<input class="inp" type="date" value=${s.end || ''} onInput=${(e) => up(i, { end: e.target.value || null })} />`)}
+            ${F('Shows on the row', html`<select class="inp" value=${s.lane || ''} onChange=${(e) => up(i, { lane: e.target.value || null })}>${p.steps.filter((x) => x.kind === 'sale').map((x) => html`<option value=${'sale:' + x.id}>${x.name || 'Sale'}</option>`)}${prods.map((x) => html`<option value=${x.id}>${x.name}</option>`)}<option value="">To-dos</option></select>`)}
+            <label class="chk pledchk"><input type="checkbox" checked=${!!s.done} onChange=${(e) => up(i, { done: e.target.checked })} /> Done</label>`
+        : s.kind === 'sale' ? html`
+            ${F('Sale name', html`<input class="inp" value=${s.name || ''} placeholder="Sale name" onInput=${(e) => up(i, { name: e.target.value })} />`)}
+            ${F('Offer', html`<input class="inp" value=${s.offer || ''} placeholder="e.g. 15% off 2+ packs" onInput=${(e) => up(i, { offer: e.target.value })} />`, true)}
+            ${F('Last test launch', html`<input class="inp" type="date" value=${s.lastLaunch || (s.start ? R.addDays(s.start, -8) : '')} onInput=${(e) => up(i, { lastLaunch: e.target.value || null })} />`)}
+            ${F('Starts', html`<input class="inp" type="date" value=${s.start} onInput=${(e) => up(i, { start: e.target.value })} />`)}
+            ${F('Off the morning of', html`<input class="inp" type="date" value=${s.end} onInput=${(e) => up(i, { end: e.target.value })} />`)}`
+          : html`
+            ${F('When', html`<select class="inp" value=${s.when ? 'stable:' + s.when.pid : 'date'} onChange=${(e) => (e.target.value === 'date' ? up(i, { when: null, start: s.start || R.addDays(R.today(), 7) }) : up(i, { when: { type: 'stable', pid: e.target.value.slice(7) }, start: null }))}>
+              <option value="date">On a date</option>${prods.filter((x) => x.id !== s.pid).map((x) => html`<option value=${'stable:' + x.id}>When ${x.name} is stable</option>`)}</select>`, 'when')}
+            ${s.when ? html`<span class="tiny muted pledhint">stable = 2 weeks in Main above break-even</span>` : F('Starts', html`<input class="inp" type="date" value=${s.start} onInput=${(e) => up(i, { start: e.target.value })} />`)}
+            ${F('Test slots', html`<select class="inp" value=${String(s.slots || 3)} onChange=${(e) => up(i, { slots: +e.target.value })}>${[1, 2, 3, 4, 5, 6].map((n2) => html`<option value=${String(n2)}>${n2}</option>`)}</select>`)}`}
+        </div></div>`; })}
       <div class="row"><button class="btn sm" onClick=${add}>+ Add step</button><button class="btn sm" onClick=${() => setP({ ...p, steps: [...p.steps, { id: 'p' + Date.now(), kind: 'task', name: '', start: R.today(), end: null, lane: (p.steps.find((x) => x.kind === 'sale') ? 'sale:' + p.steps.find((x) => x.kind === 'sale').id : null), done: false }] })}>+ Add to-do</button><span class="spacer"></span><button class="link small" onClick=${() => setP({ ...planDefault(data), isDefault: false })}>Reset to the original plan</button></div>
       <section class="panel"><h2>When does a product need new ads?</h2>
-        <div class="rulerow"><label>Flag it when this many checks are true</label><input value=${nd.min} inputmode="numeric" onInput=${(e) => setN('min', Math.max(1, Math.min(4, +e.target.value || 2)))} /><span class="tiny muted">of 4</span></div>
-        <div class="rulerow"><label>Main last 7 days under</label><input value=${nd.mainX} inputmode="decimal" onInput=${(e) => setN('mainX', R.num(e.target.value) || 1.1)} /><span class="tiny muted">× break-even</span></div>
-        <div class="rulerow"><label>Main ads at C or lower, at least</label><input value=${Math.round(nd.lowShare * 100)} inputmode="numeric" onInput=${(e) => setN('lowShare', (R.num(e.target.value) || 50) / 100)} /><span class="tiny muted">% of them</span></div>
-        <div class="rulerow"><label>Best Bench backup under grade</label><select class="inp" style="width:auto" value=${nd.benchMin} onChange=${(e) => setN('benchMin', e.target.value)}>${['A', 'A−', 'B+', 'B', 'B−', 'C'].map((g) => html`<option>${g}</option>`)}</select><span class="tiny muted"></span></div>
+        <div class="rulerow"><label>Flag it when this many checks are true</label><select class="inp" value=${String(nd.min)} onChange=${(e) => setN('min', +e.target.value)}>${[1, 2, 3, 4].map((n2) => html`<option value=${String(n2)}>${n2}</option>`)}</select><span class="tiny muted">of 4</span></div>
+        <div class="rulerow"><label>Main last 7 days under</label><select class="inp" value=${String(nd.mainX)} onChange=${(e) => setN('mainX', +e.target.value)}>${[...new Set([0.9, 1, 1.1, 1.2, 1.3, 1.5, +nd.mainX])].sort((a, b2) => a - b2).map((v) => html`<option value=${String(v)}>${v}</option>`)}</select><span class="tiny muted">× break-even</span></div>
+        <div class="rulerow"><label>Main ads at C or lower, at least</label><select class="inp" value=${String(Math.round(nd.lowShare * 100))} onChange=${(e) => setN('lowShare', +e.target.value / 100)}>${[...new Set([25, 33, 50, 67, 75, 100, Math.round(nd.lowShare * 100)])].sort((a, b2) => a - b2).map((v) => html`<option value=${String(v)}>${v}</option>`)}</select><span class="tiny muted">% of them</span></div>
+        <div class="rulerow"><label>Best Bench backup under grade</label><select class="inp" value=${nd.benchMin} onChange=${(e) => setN('benchMin', e.target.value)}>${['A', 'A−', 'B+', 'B', 'B−', 'C'].map((g) => html`<option>${g}</option>`)}</select><span class="tiny muted"></span></div>
         <div class="tiny muted">The 4th check is any Main ad marked or flagged as wearing out.</div></section>
       <div class="row"><span class="spacer"></span><button class="btn" onClick=${close}>Cancel</button><button class="btn primary" disabled=${busy} onClick=${save}>${busy ? 'Saving…' : 'Save plan'}</button></div>
     </div><//>`;
