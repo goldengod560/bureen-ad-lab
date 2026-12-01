@@ -574,3 +574,4 @@ button.sktarget{display:flex;flex-direction:column;text-align:left;width:100%;cu
 @media (min-width:1101px){.skstrip.s7{grid-template-columns:repeat(7,minmax(0,1fr))}}
 .saleoff{opacity:.55}
 .salex{background:none;border:0;color:var(--muted);font-size:20px;line-height:1;cursor:pointer;padding:0 2px;margin-left:8px}.salex:hover{color:var(--ink)}
+.pled.past{opacity:.6}

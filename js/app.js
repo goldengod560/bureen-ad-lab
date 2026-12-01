@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=281';
-import * as R from './rules.js?v=281';
-import { importHistory } from './importer.js?v=281';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=281';
+import { createBackend } from './data.js?v=282';
+import * as R from './rules.js?v=282';
+import { importHistory } from './importer.js?v=282';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=282';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -5710,9 +5710,14 @@ function PlanEdit({ data, close, reload, say }) {
   const add = () => setP({ ...p, steps: [...p.steps, { id: 'p' + Date.now(), pid: prods[0].id, kind: 'test', start: R.addDays(R.today(), 7), days: 7, slots: 3 }] });
   const save = async () => { setBusy(true); await savePlan({ ...p, steps: [...p.steps].sort((a, b) => (a.start || '9').localeCompare(b.start || '9')) }, reload); setBusy(false); close(); say('Plan saved'); };
   const nd = p.need || NEED_DEFAULT, setN = (k, v) => setP({ ...p, need: { ...nd, [k]: v } });
+  // Finished steps fold away: done to-dos, sales that are over, and test launches more than 2 weeks ago. They're kept, just out of the way.
+  const td = R.today(), [showPast, setShowPast] = useState(false);
+  const isPast = (s) => (s.kind === 'task' ? !!s.done && (s.end || s.start || td) < td : s.kind === 'sale' ? !!s.end && saleLastDay(s) < td : !!s.start && !s.when && R.addDays(s.start, 14) < td);
+  const nPast = p.steps.filter(isPast).length;
   return html`<${Modal} wide title="Edit plan" sub="Steps in any order; they’re sorted by date when you save" onClose=${close}>
     <div class="stack" style="gap:8px">
-      ${p.steps.map((s, i) => html`<div class="pled">
+      ${nPast > 0 && html`<button class="link small" style="align-self:flex-start" onClick=${() => setShowPast(!showPast)}>${showPast ? 'Hide' : 'Show'} ${nPast} finished step${nPast === 1 ? '' : 's'}</button>`}
+      ${p.steps.map((s, i) => (!showPast && isPast(s) ? null : html`<div class=${'pled' + (isPast(s) ? ' past' : '')}>
         <div class="row" style="gap:4px"><button class="btn sm ghost" onClick=${() => move(i, -1)} aria-label="Up">↑</button><button class="btn sm ghost" onClick=${() => move(i, 1)} aria-label="Down">↓</button></div>
         <select class="inp" value=${s.kind === 'sale' ? 'sale' : s.kind === 'task' ? 'task' : s.pid} onChange=${(e) => (e.target.value === 'sale' ? up(i, { kind: 'sale', pid: null, name: s.name || 'Black Friday', start: s.start || R.today(), end: s.end || R.addDays(s.start || R.today(), 6), when: null }) : e.target.value === 'task' ? up(i, { kind: 'task', pid: null, when: null, name: s.name || '', start: s.start || R.today(), end: null, lane: s.lane || null, done: false }) : up(i, { kind: 'test', pid: e.target.value, days: s.days || 7, slots: s.slots || 3 }))}>
           ${prods.map((x) => html`<option value=${x.id}>${x.name} · test</option>`)}<option value="sale">Sale (tests paused)</option><option value="task">To-do</option></select>
@@ -5728,7 +5733,7 @@ function PlanEdit({ data, close, reload, say }) {
               <option value="date">Starts on a date</option>${prods.filter((x) => x.id !== s.pid).map((x) => html`<option value=${'stable:' + x.id}>When ${x.name} is stable</option>`)}</select>
             ${s.when ? html`<span class="tiny muted">stable = 2 weeks in Main above break-even</span>` : html`<label class="f"><span>Starts</span><input class="inp" type="date" value=${s.start} onInput=${(e) => up(i, { start: e.target.value })} /></label>`}
             <label class="f"><span>Slots</span><input class="inp" inputmode="numeric" value=${s.slots || 3} onInput=${(e) => up(i, { slots: Math.max(1, Math.min(6, +e.target.value || 1)) })} /></label>`}
-        <button class="btn sm danger" onClick=${() => del(i)}>Delete</button></div>`)}
+        <button class="btn sm danger" onClick=${() => del(i)}>Delete</button></div>`))}
       <div class="row"><button class="btn sm" onClick=${add}>+ Add step</button><button class="btn sm" onClick=${() => setP({ ...p, steps: [...p.steps, { id: 'p' + Date.now(), kind: 'task', name: '', start: R.today(), end: null, lane: (p.steps.find((x) => x.kind === 'sale') ? 'sale:' + p.steps.find((x) => x.kind === 'sale').id : null), done: false }] })}>+ Add to-do</button><span class="spacer"></span><button class="link small" onClick=${() => setP({ ...planDefault(data), isDefault: false })}>Reset to the original plan</button></div>
       <section class="panel"><h2>When does a product need new ads?</h2>
         <div class="rulerow"><label>Flag it when this many checks are true</label><input value=${nd.min} inputmode="numeric" onInput=${(e) => setN('min', Math.max(1, Math.min(4, +e.target.value || 2)))} /><span class="tiny muted">of 4</span></div>
