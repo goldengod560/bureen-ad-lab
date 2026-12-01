@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=280';
-import * as R from './rules.js?v=280';
-import { importHistory } from './importer.js?v=280';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=280';
+import { createBackend } from './data.js?v=281';
+import * as R from './rules.js?v=281';
+import { importHistory } from './importer.js?v=281';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=281';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -5760,25 +5760,28 @@ const saleLastDay = (s) => (s.end && s.start && s.end > s.start ? R.addDays(s.en
 function saleAdDone(data, a) { const t = a.tags || {}; if (t.off || !t.sale) return true; const st = planOf(data).steps.find((x) => x.id === t.sale); return !st || saleLastDay(st) < R.today(); }
 function saleTabSale(data) { const td = R.today(); return planOf(data).steps.filter((x) => x.kind === 'sale' && x.end && R.addDays(x.end, 7) >= td && x.start <= R.addDays(td, 14)).sort((a, b) => a.start.localeCompare(b.start))[0] || null; }
 function saleOn(data) { const td = R.today(); return planOf(data).steps.filter((x) => x.kind === 'sale' && x.end && x.end >= R.addDays(td, -2) && x.start <= R.addDays(td, 14)).sort((a, b) => a.start.localeCompare(b.start))[0] || null; }
-const SALE_HIDE = 'adlab-sale-hidden';
-const saleHidden = (id) => { try { return JSON.parse(localStorage.getItem(SALE_HIDE) || '[]').includes(id); } catch (e) { return false; } };
+// Hide = fold the card down to its header (Show opens it again). The card leaves by itself 2 days after the sale.
+const SALE_FOLD = 'adlab-sale-folded';
+const saleFolded = (id) => { try { return JSON.parse(localStorage.getItem(SALE_FOLD) || '[]').includes(id); } catch (e) { return false; } };
 function SaleAds({ data, sale, setModal, compact, noList, canHide }) {
   const [, bump] = useState(0);
-  if (!sale || (canHide && saleHidden(sale.id))) return null;
-  const hide = () => { try { const l = JSON.parse(localStorage.getItem(SALE_HIDE) || '[]'); localStorage.setItem(SALE_HIDE, JSON.stringify([...l, sale.id].slice(-30))); } catch (e) {} bump((x) => x + 1); };
+  if (!sale) return null;
+  const folded = canHide && saleFolded(sale.id);
+  const fold = () => { try { const l = JSON.parse(localStorage.getItem(SALE_FOLD) || '[]').filter((x) => x !== sale.id); localStorage.setItem(SALE_FOLD, JSON.stringify(folded ? l : [...l, sale.id].slice(-30))); } catch (e) {} bump((x) => x + 1); };
   const td = R.today(), ads = data.ads.filter((a) => a.stage === 'seasonal' && (a.tags || {}).sale === sale.id);
   const pOf = (a) => data.products.find((x) => x.id === a.product_id) || {};
   const rows = ads.map((a) => ({ a, t: sumRows(rowsForAd(a, data.meta_days).filter((r) => r.day >= sale.start && r.day <= sale.end)) })).sort((x, y) => (!!(x.a.tags || {}).off - !!(y.a.tags || {}).off) || y.t.spend - x.t.spend);
   const tot = rows.reduce((m, x) => ({ spend: m.spend + x.t.spend, revenue: m.revenue + x.t.revenue, purchases: m.purchases + x.t.purchases }), { spend: 0, revenue: 0, purchases: 0 });
   const left = R.daysBetween(td, sale.start), on = td >= sale.start && td <= saleLastDay(sale);
   const nm = (a) => a.base_name.replace(/^(IMG|VID|CAR|Image|Video|Carousel)\s*[|–-]\s*/i, '');
-  return html`<section class="panel saleads"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="sig sig-hold">SALE</span><h2 style="margin:0">${sale.name || 'Sale'} ads</h2><span class="spacer"></span><span class="small muted">${on ? 'on now' : left > 0 ? `starts in ${left} day${left === 1 ? '' : 's'}` : 'ended'} · ${mdLabel(sale.start)}–${mdLabel(saleLastDay(sale))}</span>${canHide && html`<button class="salex" title="Hide this card (the sale's tab in Portfolio stays)" aria-label="Hide" onClick=${hide}>×</button>`}</div>
+  return html`<section class="panel saleads"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="sig sig-hold">SALE</span><h2 style="margin:0">${sale.name || 'Sale'} ads</h2><span class="spacer"></span><span class="small muted">${on ? 'on now' : left > 0 ? `starts in ${left} day${left === 1 ? '' : 's'}` : 'ended'} · ${mdLabel(sale.start)}–${mdLabel(saleLastDay(sale))}</span>${canHide && html`<button class="link small" style="margin-left:10px" onClick=${fold}>${folded ? 'Show' : 'Hide'}</button>`}</div>
+    ${folded ? '' : html`
     ${rows.length ? html`${tot.spend > 0 && html`<div class="saletot"><div><span class="tiny muted">Spent</span><b>${R.money0(tot.spend)}</b></div><div><span class="tiny muted">Purchases</span><b>${Math.round(tot.purchases)}</b></div><div><span class="tiny muted">ROAS</span><b class=${tot.revenue / tot.spend >= 2.85 ? 'pos' : 'neg'}>${R.xroas(tot.revenue / tot.spend)}</b></div><div><span class="tiny muted">CPA</span><b>${tot.purchases ? R.money(tot.spend / tot.purchases) : '—'}</b></div></div>`}
       ${!noList && rows.filter((x) => !(x.a.tags || {}).off).map(({ a, t }) => html`<button class=${'phad' + ((a.tags || {}).off ? ' saleoff' : '')} onClick=${() => setModal({ type: AdDetail, props: { adId: a.id } })}><${Media} path=${a.media_path} type=${a.media_type} poster=${a.tags && a.tags.poster} cls="sm" />
         <span class="phadn"><b>${nm(a)}</b><span class="tiny muted">${(a.tags || {}).off ? html`<b class="neg">Off ${mdLabel(a.tags.off)}</b> · ` : ''}${a.format === 'carousel' ? 'Carousel' : a.format === 'video' ? 'Video' : 'Image'}${t.spend ? ` · ${R.money0(t.spend)} · ${Math.round(t.purchases)} buys` : ' · no spend yet'}</span></span>${t.spend ? roasPill(t.revenue / t.spend) : html`<span class="muted">›</span>`}</button>`)}
     ${rows.some((x) => (x.a.tags || {}).off) && html`<div class="tiny muted" style="margin-top:4px">${rows.filter((x) => (x.a.tags || {}).off).length} turned off: ${rows.filter((x) => (x.a.tags || {}).off).map((x) => nm(x.a)).join(', ')} · in History → Seasonal (still counted in the totals above)</div>`}`
     : html`<div class="small muted">Add the ads you made for this sale. They're kept out of your tests and Main, so they don't mess up those numbers.</div>`}
-    <div class="row" style="gap:8px;margin-top:8px">${td <= saleLastDay(sale) && html`<button class="btn sm primary" onClick=${() => setModal({ type: AdForm, props: { mode: 'new', saleId: sale.id } })}>+ Add ${sale.name || 'sale'} ad</button>`}${!compact && rows.length > 0 && html`<span class="tiny muted">Numbers come from your Meta files, ${mdLabel(sale.start)} on. Copies in Ads Manager ("… | Nov 26", "- Copy") count for the same ad.</span>`}</div></section>`;
+    <div class="row" style="gap:8px;margin-top:8px">${td <= saleLastDay(sale) && html`<button class="btn sm primary" onClick=${() => setModal({ type: AdForm, props: { mode: 'new', saleId: sale.id } })}>+ Add ${sale.name || 'sale'} ad</button>`}${!compact && rows.length > 0 && html`<span class="tiny muted">Numbers come from your Meta files, ${mdLabel(sale.start)} on. Copies in Ads Manager ("… | Nov 26", "- Copy") count for the same ad.</span>`}</div>`}</section>`;
 }
 
 // The sale's own page in Portfolio: the store during the sale vs before it, the sale ads, and day by day.
