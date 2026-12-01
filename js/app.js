@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=277';
-import * as R from './rules.js?v=277';
-import { importHistory } from './importer.js?v=277';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=277';
+import { createBackend } from './data.js?v=278';
+import * as R from './rules.js?v=278';
+import { importHistory } from './importer.js?v=278';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=278';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -2529,7 +2529,7 @@ function trophySets({ data, dm, cm, months, stage, curYm, auto }) {
   const five = tests1.some((t) => { const ad = data.ads.find((a) => a.id === t.ad_id); const r = ad && runsFor(t, ad, data); return r && r.d7 && r.d7.roas >= 5; });
   const season = [
     ['B', '10-day file streak', Math.min(10, bestStreak), 10], ['B', 'Found a 5x winner', five ? 1 : 0, 1], ['S', `${stage.ms.length > 1 ? '2 tested backups on the Bench' : 'Backup on the Bench'}`, auto.bench2 ? 2 : data.ads.filter((a) => a.product_id === crew.id && a.stage === 'bench').length, 2],
-    ['S', 'Main above break-even', auto.mainBE ? 1 : 0, 1], ['S', '3 green weeks in a row', (() => { let n = 0, bestN = 0; for (let d = stage.from; d <= R.today(); d = R.addDays(d, 7)) { const w = sumRange(dm, d, R.addDays(d, 6)); if (w.days >= 5 && w.profit > 0) { n++; bestN = Math.max(bestN, n); } else if (w.days >= 5) n = 0; } return bestN; })(), 3],
+    ['S', 'Every Main above break-even (last 7 days)', auto.mainBE ? 1 : 0, 1], ['S', '3 green weeks in a row', (() => { let n = 0, bestN = 0; for (let d = stage.from; d <= R.today(); d = R.addDays(d, 7)) { const w = sumRange(dm, d, R.addDays(d, 6)); if (w.days >= 5 && w.profit > 0) { n++; bestN = Math.max(bestN, n); } else if (w.days >= 5) n = 0; } return bestN; })(), 3],
     ['G', `A ${R.money0(stage.profit[1])} month (stretch)`, Math.round(Math.max(0, ...months.filter((x) => x.ym >= stage.from.slice(0, 7) && x.ym <= stage.to.slice(0, 7) && x.actual != null).map((x) => x.actual))), stage.profit[1]],
   ];
   stage.ms.filter(([, , how]) => how === 'manual').forEach(([k, l]) => season.push(['G', l, (R.storeEcon().goalChecks || {})[k] ? 1 : 0, 1]));
@@ -5052,6 +5052,9 @@ function PeriodForm(ctx) {
   const metaSpend = sumRows((data.meta_days || []).filter((r) => r.day >= f.from && r.day <= f.to)).spend;
   // Ad spend left blank = what your Meta files say for these dates (like apps fill in by themselves).
   const autoSpend = String(f.spend || '').trim() === '' && metaSpend > 0, spendVal = autoSpend ? Math.round(metaSpend * 100) / 100 : R.num(f.spend) || 0;
+  // Packaging fills in by itself like apps: orders × your packaging cost per order (Rules), unless you type a number.
+  const packPer = R.num(R.storeEcon().pack) || 0.6, packAuto = R.num(f.orders) ? Math.round(R.num(f.orders) * packPer * 100) / 100 : null;
+  const optPack = () => (String(f.packaging || '').trim() === '' ? packAuto : R.num(f.packaging));
   const overlap = goalPeriods(data).filter((x) => x.id !== id && x.from <= f.to && x.to >= f.from);
   const inside = overlap.filter((x) => x.from >= f.from && x.to <= f.to), partial = overlap.filter((x) => !inside.includes(x));
   const save = async () => {
@@ -5059,7 +5062,7 @@ function PeriodForm(ctx) {
     if (!R.num(f.rev) && R.num(f.exact) == null) { say('Add revenue (or the exact profit).'); return; }
     const opt = (k) => (f[k] === '' ? null : R.num(f[k]));
     const text = JSON.stringify({ from: f.from, rev: R.num(f.rev) || 0, revType: f.revType, spend: spendVal, orders: R.num(f.orders) || 0, profit: opt('profit'), refunds: R.num(f.refunds) || 0, other: R.num(f.other) || 0, exact: opt('exact'),
-      shipIn: opt('shipIn'), retFees: opt('retFees'), cogs: opt('cogs'), packs: opt('packs'), labels: opt('labels'), packaging: opt('packaging'), fees: opt('fees'), fixedCost: opt('fixedCost') ?? Math.round(appsFor(days || 1) * 100) / 100, costFinal: !!f.costFinal }); // apps locked in at save, so changing the list later doesn't rewrite past months
+      shipIn: opt('shipIn'), retFees: opt('retFees'), cogs: opt('cogs'), packs: opt('packs'), labels: opt('labels'), packaging: optPack(), fees: opt('fees'), fixedCost: opt('fixedCost') ?? Math.round(appsFor(days || 1) * 100) / 100, costFinal: !!f.costFinal }); // apps locked in at save, so changing the list later doesn't rewrite past months
     for (const x of inside) await be_.remove('learnings', x.id); // the new dates cover these completely
     if (ex) await be_.remove('learnings', ex.id); // re-saved as new, so it counts as the latest
     await be_.insert('learnings', { kind: 'period', day: f.to, text, source: f.revType === 'net' ? 'Shopify' : 'Triple Whale' });
@@ -5085,17 +5088,17 @@ function PeriodForm(ctx) {
         <${Field} label="…or 6-packs sold"><input inputmode="decimal" value=${f.packs} onInput=${set('packs')} placeholder=${goalCE && goalCE.set ? `× $${goalCE.packCost} each` : 'packs'} /><//>
         <label class="chk full"><input type="checkbox" checked=${f.costFinal} onChange=${(e) => setF({ ...f, costFinal: e.target.checked })} /> Product cost is the final Sada bill for these dates (leave unticked while it's still Shopify's estimate)</label>
         <${Field} label="Shipping labels"><input inputmode="decimal" value=${f.labels} onInput=${set('labels')} placeholder="$ Shipping labels report" /><//>
-        <${Field} label="Packaging"><input inputmode="decimal" value=${f.packaging} onInput=${set('packaging')} placeholder="$" /><//>
+        <${Field} label="Packaging"><input inputmode="decimal" value=${f.packaging} onInput=${set('packaging')} placeholder=${packAuto != null ? `auto ${R.money(packAuto)} (${R.money(packPer)}/order)` : `auto ${R.money(packPer)}/order`} /><//>
         <${Field} label="Payment fees"><input inputmode="decimal" value=${f.fees} onInput=${set('fees')} placeholder="$ Shopify Payments fees" /><//>
         <${Field} label="Ad spend (all ads)"><input inputmode="decimal" value=${f.spend} onInput=${set('spend')} placeholder=${metaSpend ? `auto ${R.money0(metaSpend)} (Meta files)` : '$'} /><//>
         <${Field} label="Apps and subscriptions"><input inputmode="decimal" value=${f.fixedCost} onInput=${set('fixedCost')} placeholder=${`auto ${R.money(appsFor(days || 1))}`} /><//>
         <${Field} label="Other costs"><input inputmode="decimal" value=${f.other} onInput=${set('other')} placeholder="$ chargebacks, extra shipping…" /><//>
-        <div class="tiny muted full">Apps and ad spend fill in by themselves: apps ${R.money(appsFor(days || 1))} for these ${days || 1} days (your ${R.money(R.num(R.storeEcon().fixedMonthly) || 0)}/month list, <button class="link small" onClick=${() => setModal({ type: AppsForm, props: {} })}>change it</button>)${metaSpend ? `, ad spend ${R.money(metaSpend)} from your Meta files for ${f.from === f.to ? R.parseDay(f.from).toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + mdLabel(f.from) : mdLabel(f.from) + '–' + mdLabel(f.to)}` : ''}. Only type a number if it was different.</div>
+        <div class="tiny muted full">Apps, packaging and ad spend fill in by themselves: packaging ${R.money(packPer)} per order${packAuto != null ? ` (${R.money(packAuto)} here)` : ''}, apps ${R.money(appsFor(days || 1))} for these ${days || 1} days (your ${R.money(R.num(R.storeEcon().fixedMonthly) || 0)}/month list, <button class="link small" onClick=${() => setModal({ type: AppsForm, props: {} })}>change it</button>)${metaSpend ? `, ad spend ${R.money(metaSpend)} from your Meta files for ${f.from === f.to ? R.parseDay(f.from).toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + mdLabel(f.from) : mdLabel(f.from) + '–' + mdLabel(f.to)}` : ''}. Only type a number if it was different.</div>
         <div class="fsec full">Optional</div>
         <${Field} full label="Exact profit, if you already know it (overrides everything above)"><input inputmode="decimal" value=${f.exact} onInput=${set('exact')} placeholder="$" /><//>
         ${(() => { // live profit for these dates
           const opt = (k) => (f[k] === '' ? null : R.num(f[k]));
-          const x = { from: f.from, to: f.to, days: days || 1, rev: R.num(f.rev) || 0, revType: 'net', spend: spendVal, orders: R.num(f.orders) || 0, other: R.num(f.other) || 0, exact: opt('exact'), shipIn: opt('shipIn'), retFees: opt('retFees'), cogs: opt('cogs'), packs: opt('packs'), labels: opt('labels'), packaging: opt('packaging'), fees: opt('fees'), fixedCost: opt('fixedCost') };
+          const x = { from: f.from, to: f.to, days: days || 1, rev: R.num(f.rev) || 0, revType: 'net', spend: spendVal, orders: R.num(f.orders) || 0, other: R.num(f.other) || 0, exact: opt('exact'), shipIn: opt('shipIn'), retFees: opt('retFees'), cogs: opt('cogs'), packs: opt('packs'), labels: opt('labels'), packaging: optPack(), fees: opt('fees'), fixedCost: opt('fixedCost') };
           const pr = periodProfit(x, R.storeEcon());
           if (!x.rev && x.exact == null) return null;
           return html`<div class="full stack" style="gap:4px"><div class="tscroll"><table class="t"><tbody>
