@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=292';
-import * as R from './rules.js?v=292';
-import { importHistory } from './importer.js?v=292';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=292';
+import { createBackend } from './data.js?v=293';
+import * as R from './rules.js?v=293';
+import { importHistory } from './importer.js?v=293';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=293';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -437,7 +437,7 @@ const localDay = (ts) => { const d = new Date(ts); return isNaN(d) ? null : d.ge
 function mainSinceOf(ad, data) {
   if (ad.stage !== 'main') return null;
   const t = ad.tags || {}; if (t.mainSince) return t.mainSince;
-  const d = (data && data.decisions || []).filter((x) => x.ad_id === ad.id && /Main/.test(x.choice || '') && /^(Moved to Main|Put in Main|Straight to Main)/.test(x.choice || '')).map((x) => x.day || localDay(x.created_at)).filter(Boolean).sort().pop();
+  const d = (data && data.decisions || []).filter((x) => x.ad_id === ad.id && /Main/.test(x.choice || '') && /^(Moved to (In )?Main|Put in Main|Straight to Main)/.test(x.choice || '')).map((x) => x.day || localDay(x.created_at)).filter(Boolean).sort().pop();
   return d || null;
 }
 const mainFrom = (ad, data) => mainSinceOf(ad, data);
@@ -667,7 +667,7 @@ function Board(ctx) {
   };
   const cctx = { ...ctx, select: !!sel, selected: false, onToggle: toggle, onDragState: setDragging, onReorder };
   const cardCtx = (ad) => ({ ...cctx, selected: !!sel && sel.includes(ad.id) });
-  const dropTo = async (e, to) => { e.preventDefault(); setDropCol(null); setDragging(false); const id = e.dataTransfer.getData('text/adlab'); if (!id) return; await moveAds([id], to, data, 'Dragged'); await reload(); say('Moved to ' + R.stageLabel(to)); };
+  const dropTo = async (e, to) => { e.preventDefault(); setDropCol(null); setDragging(false); const id = e.dataTransfer.getData('text/adlab'); if (!id) return; const da = data.ads.find((a) => a.id === id); if (to === 'main' && da && da.stage !== 'main') { setModal({ type: MainForm, props: { adId: id, mode: 'start' } }); return; } await moveAds([id], to, data, 'Dragged'); await reload(); say('Moved to ' + R.stageLabel(to)); };
   const dz = (to) => ({ onDragOver: (e) => { if ([...e.dataTransfer.types].includes('text/adlab')) { e.preventDefault(); setDropCol(to); } }, onDragLeave: () => setDropCol(null), onDrop: (e) => dropTo(e, to) });
   const newAd = () => setModal({ type: AdForm, props: { mode: 'new' } });
   const upload = html`<button class="btn sm" onClick=${() => setModal({ type: MetaFileModal, props: {} })}>Add Ads Manager file</button><label class="btn sm"><input type="file" multiple accept="image/*,video/*" hidden onChange=${(e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) setModal({ type: BulkForm, props: { files: fs } }); }} />Upload many</label><button class="btn primary sm" onClick=${newAd}>+ New ad</button>`;
@@ -1248,7 +1248,7 @@ function AdDetail(ctx) {
         <${TrendPanel} ad=${ad} data=${data} product=${product} testFrom=${active && active.stage === 1 ? ((active.conditions || {}).spendFrom || active.start_date) : null} />
         ${actions.length > 0 && html`<div class="row">${actions}</div>`}
         <div class="row"><label class="f" style="flex-direction:row;align-items:center;gap:8px">Move to
-          <select class="inp" style="width:auto;min-height:36px" value=${ad.stage} onChange=${(e) => (e.target.value === 'testing' && !active ? open(LaunchForm) : move(e.target.value, 'Moved by hand'))}>
+          <select class="inp" style="width:auto;min-height:36px" value=${ad.stage} onChange=${(e) => (e.target.value === 'testing' && !active ? open(LaunchForm) : e.target.value === 'main' && ad.stage !== 'main' ? open(MainForm, { mode: 'start' }) : move(e.target.value, 'Moved by hand'))}>
             ${[...R.STAGES, ...R.SHELVES].map((s) => html`<option value=${s.key}>${s.label}</option>`)}</select></label></div>
         ${(ad.headline || ad.primary_text || ad.offer || ad.notes) && html`<div class="panel">
           ${ad.offer && html`<div class="small"><span class="muted">Offer:</span> ${offerOf(ad)}</div>`}
@@ -2453,7 +2453,8 @@ function StockQuote(p) {
   const be0 = econ.opBE || 2.85, last = lastMetaDay(data);
   // During a test, only the test's own days count (from Day 1, or the partial day before it).
   const liveT = ad.stage === 'testing' ? tests.find((t) => t.status === 'active' && t.stage === 1) : null;
-  const tFrom = liveT ? ((liveT.conditions || {}).spendFrom || liveT.start_date) : null;
+  const mFrom = ad.stage === 'main' ? mainFrom(ad, data) : null;
+  const tFrom = liveT ? ((liveT.conditions || {}).spendFrom || liveT.start_date) : mFrom;
   const inTest = (a) => (tFrom && a < tFrom ? tFrom : a), tEnd = liveT ? testEnd(liveT, data) : null, tDone = tEnd && R.today() > tEnd;
   const fin = ad.stage !== 'main' && ad.stage !== 'testing', fw = fin ? adWin(ad, data) : null;
   const c = fin ? (fw ? fw.t : null) : tFrom && last ? adRange(ad, data, tFrom, [last, tEnd].sort()[0]) : last ? adRange(ad, data, inTest(R.addDays(last, -6)), last) : null, pv = last && !tFrom && !fin ? adRange(ad, data, R.addDays(last, -13), R.addDays(last, -7)) : null;
@@ -2474,16 +2475,16 @@ function StockQuote(p) {
     <div class="skq">
       <div class="skq-main">
         <div class="row" style="gap:8px;flex-wrap:wrap"><${SigChip} s=${sg} />${gr && gr.g && html`<button class=${'gbadge t-' + gradeTone(gr.g)} style="cursor:pointer" title="How grades work" onClick=${() => setModal({ type: GradeGuide, props: {} })}>${gr.g}</button><span class="tiny muted">${gr.kind === 'testres' ? 'grade, test result' : gr.kind === 'final' ? 'grade, final numbers' : gr.kind === 'test' ? 'grade, test so far' : 'grade, last 7 days'}</span>`}<span class="chip t-muted">${skName(ad.stage)}</span>${ec && html`<span class="chip t-ins">Day ${Math.min(ec.day, ec.planned)} of ${ec.planned}${ec.day > ec.planned ? ' · done' : ''}</span>`}${md && html`<span class="chip t-ins">Day ${md.day} in Main · since ${mdLabel(md.since)}</span>`}${ad.launched_on && html`<span class="chip t-muted">Live ${mdLabel(ad.launched_on)}</span>`}</div>
-        <div class="skq-big"><span class="skbig">${c && c.spend ? R.xroas(c.roas) : '—'}</span>${d != null && html`<span class=${'skq-d ' + (d >= 0 ? 'pos' : 'neg')}>${d >= 0 ? '+' : ''}${d.toFixed(2)}x this week</span>`}<span class="small muted">${fin ? (fw ? `${fw.kind === 'testres' ? `Test result · ${fw.days} test days` : 'Final ROAS · ran'} ${mdLabel(fw.a)} – ${mdLabel(fw.b)} · not running now` : 'Not run yet') : tFrom ? (tDone ? `Test result · ${mdLabel(tFrom)} – ${mdLabel(tEnd)}` : `ROAS since the test started ${mdLabel(tFrom)}`) : 'ROAS, last 7 days'} · break-even ${R.xroas(be0)}</span></div>
+        <div class="skq-big"><span class="skbig">${c && c.spend ? R.xroas(c.roas) : '—'}</span>${d != null && html`<span class=${'skq-d ' + (d >= 0 ? 'pos' : 'neg')}>${d >= 0 ? '+' : ''}${d.toFixed(2)}x this week</span>`}<span class="small muted">${fin ? (fw ? `${fw.kind === 'testres' ? `Test result · ${fw.days} test days` : 'Final ROAS · ran'} ${mdLabel(fw.a)} – ${mdLabel(fw.b)} · not running now` : 'Not run yet') : tFrom ? (mFrom && !liveT ? `ROAS in Main since ${mdLabel(mFrom)}` : tDone ? `Test result · ${mdLabel(tFrom)} – ${mdLabel(tEnd)}` : `ROAS since the test started ${mdLabel(tFrom)}`) : 'ROAS, last 7 days'} · break-even ${R.xroas(be0)}</span></div>
         ${(() => { const td = !fin && !tDone && todaySoFar(ad, data); if (!td) return null; const from = tFrom || R.addDays(R.today(), -7);
           const w2 = sumRows(rowsForAd(ad, data.meta_days).filter((r) => r.day >= from && r.day <= R.today()));
-          return html`<div class="small sktodayq"><span><span class="muted">Today so far (${mdLabel(R.today())}, not finished):</span> <b>${shortStat(td)}</b></span><span><span class="muted">${tFrom ? 'Test with today' : 'Last 7 days with today'}:</span> <b>${shortStat(w2)}</b></span></div>`; })()}
+          return html`<div class="small sktodayq"><span><span class="muted">Today so far (${mdLabel(R.today())}, not finished):</span> <b>${shortStat(td)}</b></span><span><span class="muted">${mFrom && !liveT ? 'Main with today' : tFrom ? 'Test with today' : 'Last 7 days with today'}:</span> <b>${shortStat(w2)}</b></span></div>`; })()}
         ${ad.setup_era === 'era1' && html`<div class="status warn small">${R.ERAS.era1.note}</div>`}
         ${ec && ec.state !== 'done' && !tDone && html`<${EarlyCheckPanel} ec=${ec} ad=${ad} setModal=${setModal} reload=${reload} say=${say} />`}
         ${ad.stage === 'main' && html`<${VerdictPanel} ad=${ad} data=${data} product=${product} />`}
         <${TrendPanel} ad=${ad} data=${data} product=${product} testFrom=${tFrom} />
-        ${tFrom && !(c && c.spend) && html`<section class="panel"><div class="small muted">No numbers since the test started ${mdLabel(tFrom)} yet. Earlier days don't count toward this test.</div></section>`}
-        ${keys && html`<section class="panel"><h2>Key statistics · ${fin ? (fw && fw.kind === 'testres' ? 'test result' : 'final numbers') : tFrom ? (tDone ? 'test result' : 'since the test started') : 'last 7 days'}</h2><div class="skkeys">${keys.map(([a, b]) => html`<div><small>${a}</small><b>${b}</b></div>`)}</div>
+        ${tFrom && !(c && c.spend) && html`<section class="panel"><div class="small muted">${mFrom && !liveT ? `In Main since ${mdLabel(mFrom)}. No Main numbers yet: they start with the next Ads Manager file that has a full day of it in Main. Its test days don't count here.` : `No numbers since the test started ${mdLabel(tFrom)} yet. Earlier days don't count toward this test.`}</div></section>`}
+        ${keys && html`<section class="panel"><h2>Key statistics · ${fin ? (fw && fw.kind === 'testres' ? 'test result' : 'final numbers') : tFrom ? (mFrom && !liveT ? 'since it went into Main ' + mdLabel(mFrom) : tDone ? 'test result' : 'since the test started') : 'last 7 days'}</h2><div class="skkeys">${keys.map(([a, b]) => html`<div><small>${a}</small><b>${b}</b></div>`)}</div>
           ${c.purchases > 0 && ad.stage !== 'testing' && html`<${ProfitLine} econ=${econ} m=${{ purchases: c.purchases, roas: c.roas, cpa: c.cpa, aov: c.revenue / c.purchases }} product=${product} />`}</section>`}
         <${AdReportCard} ad=${ad} data=${data} product=${product} setModal=${setModal} />
         <${PeriodTable} ad=${ad} data=${data} product=${product} from=${tFrom} />
@@ -2506,10 +2507,11 @@ function StockQuote(p) {
         <section class="panel"><div class="small muted">Signal</div><div><${SigChip} s=${sg} /></div><div class="small">${sg ? sg.why || SIG[sg.k][1] : 'No signal for this folder.'}</div>
           ${actions.length > 0 && html`<div class="stack" style="gap:8px">${actions}</div>`}
           <label class="f" style="flex-direction:row;align-items:center;gap:8px">Move to
-            <select class="inp" style="width:auto;min-height:36px" value=${ad.stage} onChange=${(e) => (e.target.value === 'testing' && !active ? setModal({ type: LaunchForm, props: { adId: ad.id } }) : move(e.target.value, 'Moved by hand'))}>
+            <select class="inp" style="width:auto;min-height:36px" value=${ad.stage} onChange=${(e) => (e.target.value === 'testing' && !active ? setModal({ type: LaunchForm, props: { adId: ad.id } }) : e.target.value === 'main' && ad.stage !== 'main' ? setModal({ type: MainForm, props: { adId: ad.id, mode: 'start' } }) : move(e.target.value, 'Moved by hand'))}>
               ${[...R.STAGES, ...R.SHELVES].map((s) => html`<option value=${s.key}>${skName(s.key)}</option>`)}</select></label>
           <div class="tiny muted" style="text-align:center">Logs it here. You change it in Meta.</div></section>
-        ${(() => { const tl = adTimeline(ad, data); return tl.length ? html`<section class="panel"><b>Timeline</b><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${mdLabel(x.from)}${x.to ? ' → ' + mdLabel(x.to) : ' → now'}</b><span class="tiny muted">${x.days} day${x.days === 1 ? '' : 's'}${x.note ? ' · ' + x.note : ''}</span></div>`)}</div></section>` : null; })()}
+        ${(() => { const tl = adTimeline(ad, data); const fixFrom = async (v) => { if (!v) return; const st = mainStints(ad).length ? mainStints(ad) : [{ from: v, to: null }]; const nt = { ...tags, mainSince: v, mainStints: st.map((x, i) => (i === st.length - 1 ? { ...x, from: v } : x)) }; await be.update('ads', ad.id, { tags: nt }); await reload(); say('Main start set to ' + mdLabel(v)); };
+          return tl.length ? html`<section class="panel"><b>Timeline</b><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${mdLabel(x.from)}${x.to ? ' → ' + mdLabel(x.to) : ' → now'}</b><span class="tiny muted">${x.days} day${x.days === 1 ? '' : 's'}${x.note ? ' · ' + x.note : ''}${x.label === 'Main' && !x.to ? html` · <label class="link tiny" style="position:relative;cursor:pointer">change date<input type="date" value=${x.from} max=${R.today()} onChange=${(e) => fixFrom(e.target.value)} style="position:absolute;inset:0;opacity:0;cursor:pointer" /></label>` : ''}</span></div>`)}</div></section>` : null; })()}
         <section class=${'panel' + (alertHit ? ' skalert' : '')}><div class="row"><b>🔔 Price alert</b><span class="spacer"></span>${alertHit && html`<span class="sig sig-sell">TRIGGERED</span>`}</div>
           <div class="row small" style="gap:6px">Tell me if 7-day ROAS drops below <input class="inp" style="width:70px;min-height:32px" inputmode="decimal" placeholder=${be0.toFixed(2)} value=${al} onInput=${(e) => setAl(e.target.value)} />x <button class="btn sm" onClick=${saveAlert}>Save</button></div>
           <div class="tiny muted">Shows on the Overview under News when it happens.</div></section>
