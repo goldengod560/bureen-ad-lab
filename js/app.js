@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=289';
-import * as R from './rules.js?v=289';
-import { importHistory } from './importer.js?v=289';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=289';
+import { createBackend } from './data.js?v=290';
+import * as R from './rules.js?v=290';
+import { importHistory } from './importer.js?v=290';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=290';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -4850,7 +4850,12 @@ function Goal(ctx) {
   if (crew) { const benchN = data.ads.filter((a) => a.product_id === crew.id && a.stage === 'bench').length; if (benchN < 2) items.push({ tone: 'warn', text: benchN ? `Only ${benchN} tested backup on the Crew Bench. Keep testing.` : 'No tested backups on the Crew Bench. Keep testing.' }); }
   const bfLeft = R.daysBetween(t, BF_DAY); if (bfLeft >= 0 && bfLeft <= 45) items.push({ tone: 'live', text: `Black Friday sale starts in ${bfLeft} days (Nov 25 to Dec 1). Last regular test batch by ${R.shortDate(R.addDays(BF_DAY, -16))}; sale ads go live on the 25th.` });
   // What-ifs
-  const calcBase = { spend: spendDay ? String(Math.round(spendDay)) : '100', roas: mer ? mer.toFixed(2) : '3.0', margin: String(margin ? Math.round(margin) : (R.num(st.margin) || 35)) };
+  // Your real margin before ads = (profit + ad spend) ÷ sales, all products together. Only from days with real profit (not estimates).
+  const mgOf = (a, b) => { const o = sumRange(dm, a, b); return o.days && o.rev && o.measured === o.days ? { v: (o.before + o.spend) / o.rev * 100, days: o.days } : null; };
+  const lmEnd = R.addDays(curYm + '-01', -1), lmStart = monthKey(lmEnd) + '-01', l3Start = R.addDays(monthKey(R.addDays(monthKey(R.addDays(lmStart, -1)) + '-01', -1)) + '-01', 0);
+  const mgMarks = [['Last 28 days', mgOf(R.addDays(y, -27), y)], [MON_LONG[+lmEnd.slice(5, 7) - 1], mgOf(lmStart, lmEnd)], ['Last 3 months', mgOf(l3Start, lmEnd)], ['This year', mgOf(y.slice(0, 4) + '-01-01', y)]].filter((x) => x[1]);
+  const mgDefault = (mgMarks.find((x) => x[0] === 'Last 3 months') || mgMarks[0] || [null, null])[1];
+  const calcBase = { spend: spendDay ? String(Math.round(spendDay)) : '100', roas: mer ? mer.toFixed(2) : '3.0', margin: String(mgDefault ? Math.round(mgDefault.v) : margin ? Math.round(margin) : (R.num(st.margin) || 35)) };
   const [calcEdit, setCalc] = useState(null); const calc = calcEdit || calcBase;
   // Read the box itself on every kind of change (typing, paste, autofill, leaving the box) so the math always matches what you see.
   const calcIn = (k) => { const h = (e) => { const v = e.target.value; setCalc((c) => { const cur = c || calcBase; return cur[k] === v ? c : { ...cur, [k]: v }; }); }; return { onInput: h, onChange: h, onKeyUp: h, onBlur: h, autocomplete: 'off' }; };
@@ -4903,6 +4908,7 @@ function Goal(ctx) {
           <div class="rulerow"><label for="c-s">Ad spend per day</label><input id="c-s" inputmode="decimal" value=${calc.spend} ...${calcIn('spend')} /><span class="tiny muted">$</span></div>
           <div class="rulerow"><label for="c-r">Blended ROAS</label><input id="c-r" inputmode="decimal" value=${calc.roas} ...${calcIn('roas')} /><span class="tiny muted">x</span></div>
           <div class="rulerow"><label for="c-m">Margin before ads</label><input id="c-m" inputmode="decimal" value=${calc.margin} ...${calcIn('margin')} /><span class="tiny muted">%</span></div>
+          <div class="tiny muted" style="margin-top:-4px">${mgMarks.length ? html`Your real margin, all products together: ${mgMarks.map(([l, m], j) => html`${j ? ' · ' : ''}<button class="link tiny" title="Use this" onClick=${() => setCalc((c) => ({ ...(c || calcBase), margin: m.v.toFixed(1) }))}>${l} <b>${m.v.toFixed(1)}%</b></button>`)}. Tap one to use it.` : `No real profit entered yet, so this starts at your Rules guess (${R.num(st.margin) || 35}%).`}</div>
           <div class=${'status ' + (monthProfit >= GOAL.profit ? 'good' : monthProfit > 0 ? 'live' : 'bad')}><b>${R.money0(monthProfit)} profit a month</b> (after ${R.money0(fixed)} fixed costs)</div>
           <div class="small">${perDollar <= 0 ? `At ${cr.toFixed(2)}x and ${Math.round(cmg * 100)}% margin every ad dollar loses money. Break-even here is ${(1 / cmg).toFixed(2)}x.` : `To reach ${R.money0(GOAL.profit)} a month: about ${R.money0(needSpend)}/day at this ROAS${needRoas != null && needRoas <= 15 ? `, or ${needRoas.toFixed(2)}x at this spend` : ''}.${monthProfit >= GOAL.profit ? ' You’re already there at these numbers.' : ''}`}</div>
           ${calcEdit && html`<button class="link small" style="align-self:flex-start" onClick=${() => setCalc(null)}>Reset to my numbers</button>`}
