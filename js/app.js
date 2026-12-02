@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=290';
-import * as R from './rules.js?v=290';
-import { importHistory } from './importer.js?v=290';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=290';
+import { createBackend } from './data.js?v=291';
+import * as R from './rules.js?v=291';
+import { importHistory } from './importer.js?v=291';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=291';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -5292,6 +5292,9 @@ function Rules(ctx) {
   const sb = R.storeBE(crewE, storeNow);
   const d2 = R.num(st.bundle2) || 0, d3 = R.num(st.bundle3) || 0;
   const b1 = R.beOrder(pv, 1), b2 = R.beOrder(pv, 2, d2), b3 = R.beOrder(pv, 3, d3), bA = pv.ownAov ? R.beAt(pv, pv.ownAov) : null;
+  // Margin before ads: what's left of each sale after product, postage, packaging and card fees.
+  const mgP = (b) => (b && b.V ? b.contrib / b.V * 100 : null), mgTxt = (b) => { const v = mgP(b); return v == null ? '—' : v.toFixed(1) + '%'; };
+  const allMg = ctx.data.products.filter((p) => !p.archived).map((p) => { const e = p.id === product.id ? pv : R.econOf(p); return { p, e, one: R.beOrder(e, 1), three: R.beOrder(e, 3, d3), cur: p.id === product.id }; });
   const setP = (k) => (e) => setPe({ ...pe, [k]: e.target.value });
   const setS = (k) => (e) => setSt({ ...st, [k]: e.target.value });
   const unit = (u) => html`<span class="tiny muted">${u}</span>`;
@@ -5322,15 +5325,21 @@ function Rules(ctx) {
     <div class="row"><h1 style="font-size:30px">Rules · ${product.name}</h1><span class="spacer"></span><button class="btn primary" disabled=${busy} onClick=${save}>${busy ? 'Saving…' : 'Save changes'}</button></div>
     <p class="muted small" style="margin:-8px 0 0">Every product keeps its own copy. Every number is yours to change.</p>
     <details class="panel"><summary><b>How grades work</b> <span class="small muted">· what A+ to F means and how each ad is graded</span></summary><div style="margin-top:10px"><${GradeGuideBody} /></div></details>
+    <section class="panel"><div class="row"><h2 style="margin:0">Margin before ads · all products</h2></div>
+      <div class="tscroll"><table class="t"><thead><tr><th>Product</th><th>Pack price</th><th>Cost</th><th>Left per pack</th><th>Margin · 1 pack</th><th>Margin · 3 packs</th><th>Break-even</th></tr></thead><tbody>
+        ${allMg.map((x) => html`<tr class=${x.cur ? 'on' : ''}><td>${x.cur ? html`<b>${x.p.name}</b>` : x.p.name}${x.cur && html` <span class="tiny muted">(editing)</span>`}</td>${x.one ? html`<td class="mono">${R.money(x.e.price)}</td><td class="mono">${R.money(x.e.packCost)}</td><td class="mono">${R.money(x.one.contrib)}</td><td class="mono"><b>${mgTxt(x.one)}</b></td><td class="mono">${mgTxt(x.three)}</td><td class="mono">${R.xroas(x.one.roas)}</td>` : html`<td colspan="6" class="muted small">Costs not set</td>`}</tr>`)}
+      </tbody></table></div>
+      <div class="tiny muted">Margin before ads = what's left of the sale after product cost, postage, packaging and card fees, before any ad spend. Break-even ROAS is 1 ÷ margin. Type a new pack price below to try it: these numbers update as you type and nothing changes until you press Save. Your store-wide margin on Goals is lower because it also takes out returns, apps and other costs.</div>
+    </section>
     <div class=${LOOK === 'stocks' ? 'skrules' : 'grid2'}>
       <section class="panel accent"><h2>${product.name} economics</h2>
         ${pv.opBE && html`<div class="tiles"><div class="tile"><div class="k">Break-even used to judge ads</div><div class="v" style="color:var(--accent2)">${R.xroas(pv.opBE)}</div><div class="s">${pv.opBEOwn ? 'Set by you' : product.kind === 'crew' ? 'Estimate: store average order with your bundle discounts' : 'Single-pack estimate until you set it'}</div></div></div>`}
         <div class="rulerow" key="e-opbe"><label for="e-opbe">Break-even ROAS used to judge ads (blank = estimate)</label><input id="e-opbe" inputmode="decimal" value=${pe.opBE} placeholder=${product.kind === 'crew' ? '2.85' : '—'} onInput=${setP('opBE')} />${unit('x')}</div>
         <div key="econ-ref" class="stack" style="gap:8px">${pv.set ? html`<div class="fsec">For reference</div><div class="tiles">
-          <div class="tile"><div class="k">Break-even · 1 pack</div><div class="v" style="color:var(--accent2)">${R.xroas(b1 && b1.roas)}</div><div class="s">${R.money(b1 && b1.cpa)} CPA at ${R.money(pv.price)}${pv.shipCharge ? ` + ${R.money(pv.shipCharge)} shipping paid` : ''}</div></div>
-          <div class="tile"><div class="k">Break-even · 2 packs</div><div class="v" style="color:var(--accent2)">${R.xroas(b2 && b2.roas)}</div><div class="s">${R.money(b2 && b2.cpa)} CPA at ${R.money(b2 && b2.V)} (${d2}% off)</div></div>
-          <div class="tile"><div class="k">Break-even · 3 packs</div><div class="v" style="color:var(--accent2)">${R.xroas(b3 && b3.roas)}</div><div class="s">${R.money(b3 && b3.cpa)} CPA at ${R.money(b3 && b3.V)} (${d3}% off)</div></div>
-          ${bA && html`<div class="tile"><div class="k">At its avg order</div><div class="v" style="color:var(--accent2)">${R.xroas(bA.roas)}</div><div class="s">${R.money(bA.cpa)} CPA at ${R.money(pv.ownAov)} · estimate</div></div>`}
+          <div class="tile"><div class="k">Break-even · 1 pack</div><div class="v" style="color:var(--accent2)">${R.xroas(b1 && b1.roas)}</div><div class="s"><b style="color:var(--ink)">${mgTxt(b1)} margin</b> · ${R.money(b1 && b1.cpa)} CPA at ${R.money(pv.price)}${pv.shipCharge ? ` + ${R.money(pv.shipCharge)} shipping paid` : ''}</div></div>
+          <div class="tile"><div class="k">Break-even · 2 packs</div><div class="v" style="color:var(--accent2)">${R.xroas(b2 && b2.roas)}</div><div class="s"><b style="color:var(--ink)">${mgTxt(b2)} margin</b> · ${R.money(b2 && b2.cpa)} CPA at ${R.money(b2 && b2.V)} (${d2}% off)</div></div>
+          <div class="tile"><div class="k">Break-even · 3 packs</div><div class="v" style="color:var(--accent2)">${R.xroas(b3 && b3.roas)}</div><div class="s"><b style="color:var(--ink)">${mgTxt(b3)} margin</b> · ${R.money(b3 && b3.cpa)} CPA at ${R.money(b3 && b3.V)} (${d3}% off)</div></div>
+          ${bA && html`<div class="tile"><div class="k">At its avg order</div><div class="v" style="color:var(--accent2)">${R.xroas(bA.roas)}</div><div class="s"><b style="color:var(--ink)">${mgTxt(bA)} margin</b> · ${R.money(bA.cpa)} CPA at ${R.money(pv.ownAov)} · estimate</div></div>`}
           <div class="tile"><div class="k">Testing pass line</div><div class="v">${R.xroas(R.num(rules.passARoas))}</div><div class="s">Your rule, not break-even</div></div></div>
           <p class="tiny muted" style="margin:0">Every ad is judged against the one break-even above, so the line doesn't move with each order. These two are context only.</p>
           ${b1 && html`<div class="fsec">Profit per pack sold</div>
