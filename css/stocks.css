@@ -585,3 +585,5 @@ button.sktarget{display:flex;flex-direction:column;text-align:left;width:100%;cu
 @media (max-width:700px){.pledbody .f{flex:1 1 140px}}
 .rulerow select.inp{width:100%;min-height:40px}
 .rulerow{max-width:600px}.pledbody .f.when{flex-basis:250px}
+.skweek .phseg{background:var(--bg);flex:none}.skweek .phseg button{flex:none;padding:6px 10px;font-size:12px}.skweek .phseg button.on{background:var(--panel2)}
+.skwk i.amb{background:transparent;box-shadow:inset 0 0 0 2px #FFC94A}

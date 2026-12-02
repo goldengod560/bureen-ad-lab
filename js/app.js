@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=284';
-import * as R from './rules.js?v=284';
-import { importHistory } from './importer.js?v=284';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=284';
+import { createBackend } from './data.js?v=285';
+import * as R from './rules.js?v=285';
+import { importHistory } from './importer.js?v=285';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=285';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -3174,11 +3174,12 @@ function StocksGoal(g) {
       <div class="small muted">${lc.mn} is over. Put in the full month from Shopify (Analytics → Reports → Finance summary, ${mdLabel(lc.a)} to ${mdLabel(lc.b)}) so shipping, fees and returns are exact.</div></section>`
     : !lc.final ? html`<section class="panel skclose"><div class="row" style="gap:10px;flex-wrap:wrap"><span class="sig sig-hold">SADA BILL</span><b>${lc.mn}: put in the final Sada bill when you pay it</b><span class="spacer"></span><button class="btn sm" onClick=${() => setModal({ type: PeriodForm, props: { id: lc.whole.id } })}>Update ${lc.mn}</button></div>
       <div class="small muted">Everything else for ${lc.mn} is exact. Product cost is still Shopify's estimate until you put in the bill and tick "final Sada bill".</div></section>` : null;
+  // This week, Mon–Sun, day by day (phone and desktop both offer it).
+  const wkStart = R.addDays(R.today(), -((R.parseDay(R.today()).getDay() + 6) % 7));
+  const wkDays = Array.from({ length: 7 }, (_, k) => { const d = R.addDays(wkStart, k), v = d < R.today() ? dm.get(d) : null; return { d, v: v ? v.profit : null }; });
+  const wkMx = Math.max(1, ...wkDays.map((x) => Math.abs(x.v || 0)));
   if (phoneG) {
     const off = R.parseDay(curYm + '-01').getDay(), dayN = dimNow - elapsed;
-    const wkStart = R.addDays(R.today(), -((R.parseDay(R.today()).getDay() + 6) % 7));
-    const wkDays = Array.from({ length: 7 }, (_, k) => { const d = R.addDays(wkStart, k), v = d < R.today() ? dm.get(d) : null; return { d, v: v ? v.profit : null }; });
-    const wkMx = Math.max(1, ...wkDays.map((x) => Math.abs(x.v || 0)));
     const cls = (v) => (v == null ? '' : v >= perDayNeed ? ' g' : v >= 0 ? ' a' : ' r');
     const ladder = (phHide.chart ? TT.tiers.filter((t) => t.n <= TT.cur.n + 2) : TT.tiers.filter((t) => t.n >= TT.cur.n - 1 && t.n <= TT.cur.n + 1)).slice().reverse();
     const head = (k, t, sum) => html`<div class="row"><h2>${t}</h2><span class="spacer"></span><button class="link small" onClick=${() => phFlip(k)}>${phHide[k] ? 'Show' : 'Hide'}</button></div>${phHide[k] && sum}`;
@@ -3242,9 +3243,12 @@ function StocksGoal(g) {
           <div class="small">${actual == null ? 'Add numbers for this month to see where you stand.' : tierOn ? `Goal and stretch cleared (stretch on ${mdLabel(TT.tiers[1].on)}). Now on ${TT.cur.name}: to be on track for ${R.money0(tg)} you should be at ${R.money0(tShould)} by now. You're at ${signMoney(actual)}. ${tAhead >= 0 ? 'Keep it up.' : `You need ${R.money0(tNeed)}/day from here.`}${reachN ? ` This pace ends near ${R.money0(TT.proj)}${reachN.n > TT.cur.n ? `, which clears ${reachN.name}` : ''}.` : ''}${R.daysBetween(R.today(), BF_DAY) >= 0 && R.daysBetween(R.today(), BF_DAY) <= 30 ? ' Black Friday can swing the month a lot either way.' : ''}` : `To be on track for ${R.money0(hi)} you should be at ${R.money0(shouldBe)} by now. You're at ${signMoney(actual)}. ${ahead >= 0 ? 'Keep it up.' : `You need ${R.money0(need)}/day from here.`}${R.daysBetween(R.today(), BF_DAY) >= 0 && R.daysBetween(R.today(), BF_DAY) <= 30 ? ' Black Friday can swing the month a lot either way.' : ''}`}</div></section>
         <section class="panel"><h2>Checkpoints</h2>${up.map((x, i) => html`<div class="skcp"><div class="row small"><b>${mdLabel(x.d)}</b><span class="spacer"></span><b>${signMoney(actual)}</b><span class="muted"> of ${R.money0(x.t)}</span></div><div class="skbar"><i style=${`width:${Math.max(0, Math.min(100, (actual || 0) / x.t * 100)).toFixed(0)}%`}></i></div>${i === 0 && actual != null && html`<div class="tiny muted">need ${R.money0(Math.max(0, (x.t - actual) / Math.max(1, R.daysBetween(R.today(), x.d) + 1)))}/day until then</div>`}</div>`)}</section>
         <section class="panel"><h2>What would add the most profit</h2><div class="tiny muted">Moves you could make, with the extra profit per day each would likely add, worked out from your own numbers.</div>${ways.length ? ways.map(([a, b]) => html`<div class="li small"><span class="grow">${a}</span><b class="pos">+${R.money0(b)}/day</b></div>`) : html`<div class="empty">Needs a few days of Main numbers.</div>`}</section>
-        <section class="panel skweek"><h2>${MON_LONG[+curYm.slice(5) - 1]} by week</h2><div class="tiny muted">Profit each week · ${wks.some((w) => w.now) ? 'this week is still going' : 'Mon–Sun blocks from the 1st'}</div>
+        <section class="panel skweek"><div class="row"><h2>${phHide.dwk ? 'This week' : 'By week'}</h2><span class="spacer"></span><div class="phseg sm"><button class=${phHide.dwk ? 'on' : ''} onClick=${() => !phHide.dwk && phFlip('dwk')}>This week</button><button class=${!phHide.dwk ? 'on' : ''} onClick=${() => phHide.dwk && phFlip('dwk')}>By week</button></div></div>
+          <div class="tiny muted">${phHide.dwk ? `Profit each day, ${mdLabel(wkStart)} to ${mdLabel(R.addDays(wkStart, 6))}` : `${MON_LONG[+curYm.slice(5) - 1]} profit each week · ${wks.some((w) => w.now) ? 'this week is still going' : 'Mon–Sun blocks from the 1st'}`}</div>
+          ${phHide.dwk ? html`<div class="skwk">${wkDays.map((x) => html`<div class=${x.v == null ? 'none' : ''}><b class=${x.v != null && x.v < 0 ? 'neg' : ''}>${x.v == null ? '—' : signMoney(x.v)}</b><i class=${x.v == null ? '' : x.v >= perDayNeed ? '' : x.v >= 0 ? 'amb' : 'neg'} style=${`height:${x.v == null ? 0 : Math.max(3, Math.abs(x.v) / wkMx * 100).toFixed(0)}%`}></i><span>${R.parseDay(x.d).toLocaleDateString('en-US', { weekday: 'short' })}</span></div>`)}</div>
+            ${(() => { const got = wkDays.filter((x) => x.v != null), tot = got.reduce((t, x) => t + x.v, 0); return got.length ? html`<div class="small">This week so far <b>${signMoney(tot)}</b> in ${got.length} day${got.length === 1 ? '' : 's'}${(() => { const pv = Array.from({ length: got.length }, (_, k) => dm.get(R.addDays(wkStart, k - 7))).filter(Boolean); return pv.length === got.length ? html` · same days last week <b>${signMoney(pv.reduce((t, v) => t + v.profit, 0))}</b>` : ''; })()}</div>` : html`<div class="small muted">No days entered yet this week.</div>`; })()}` : html`
           <div class="skwk">${wks.map((w) => html`<div class=${w.v == null ? 'none' : ''}><b class=${w.v != null && w.v < 0 ? 'neg' : ''}>${w.v == null ? '—' : signMoney(w.v)}</b><i class=${(w.now || (w.v != null && w.n < w.len) ? 'part' : '') + (w.v != null && w.v < 0 ? ' neg' : '')} style=${`height:${w.v == null ? 0 : Math.max(3, Math.abs(w.v) / wkMax * 100).toFixed(0)}%`}></i><span>${mdLabel(w.a).replace(/^\w+ /, '')}–${mdLabel(w.b).replace(/^\w+ /, '')}</span></div>`)}</div>
-          ${curW && curW.v != null && lastW && lastW !== curW && lastW.v > 0 && html`<div class="small">This week: <b>${signMoney(curW.v)}</b> in ${curW.n} day${curW.n === 1 ? '' : 's'} vs <b>${signMoney(lastW.v)}</b> all of last week.</div>`}
+          ${curW && curW.v != null && lastW && lastW !== curW && lastW.v > 0 && html`<div class="small">This week: <b>${signMoney(curW.v)}</b> in ${curW.n} day${curW.n === 1 ? '' : 's'} vs <b>${signMoney(lastW.v)}</b> all of last week.</div>`}`}
           ${withV.length > 0 && html`<div class="skbwa"><div><span class="tiny muted">Best day</span><b class="pos">${signMoney(bestD.v)}</b><span class="tiny muted">${R.parseDay(bestD.d).toLocaleDateString('en-US', { weekday: 'short' })} ${mdLabel(bestD.d)}</span></div>
             <div><span class="tiny muted">Worst day</span><b class=${worstD.v < 0 ? 'neg' : ''}>${signMoney(worstD.v)}</b><span class="tiny muted">${R.parseDay(worstD.d).toLocaleDateString('en-US', { weekday: 'short' })} ${mdLabel(worstD.d)}</span></div>
             <div><span class="tiny muted">Average day</span><b>${signMoney(actual / withV.length)}</b><span class="tiny muted">over ${withV.length} day${withV.length === 1 ? '' : 's'}</span></div></div>`}</section>
