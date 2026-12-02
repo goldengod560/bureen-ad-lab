@@ -1,5 +1,5 @@
 // Data layer. Talks to Supabase, or to an in-browser mock when ?mock=1 (for testing without an account).
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=285';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=286';
 
 const TABLES = ['products', 'ads', 'tests', 'checkpoints', 'events', 'decisions', 'learnings', 'meta_days', 'shop_days'];
 const UPSERT_KEYS = { meta_days: 'ad_name,adset,campaign,day', shop_days: 'day' };
@@ -10,7 +10,9 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random
 
 function supabaseBackend() {
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-  const urlCache = new Map();
+  // Signed links are kept for 5 hours (also across refreshes) so the browser can reuse images it already downloaded.
+  const urlCache = (() => { try { const o = JSON.parse(localStorage.getItem('adlab-urls') || '{}'), now = Date.now(); return new Map(Object.entries(o).filter(([, v]) => v && v.exp > now + 60000)); } catch (e) { return new Map(); } })();
+  let urlSaveT = null; const saveUrls = () => { clearTimeout(urlSaveT); urlSaveT = setTimeout(() => { try { localStorage.setItem('adlab-urls', JSON.stringify(Object.fromEntries(urlCache))); } catch (e) { /* full: fine */ } }, 400); };
   const check = ({ data, error }) => { if (error) throw new Error(error.message || String(error)); return data; };
   // Network hiccups ("Failed to fetch", timeouts, 5xx) get retried a few times before giving up.
   const flaky = (e) => /fetch|network|timeout|timed out|load failed|50\d|52\d|ECONN|aborted/i.test(String((e && e.message) || e));
@@ -90,7 +92,7 @@ function supabaseBackend() {
     },
     async upload(path, file) {
       check(await client.storage.from(BUCKET).upload(path, file, { upsert: true, contentType: file.type || undefined }));
-      urlCache.delete(path);
+      urlCache.delete(path); saveUrls();
       return path;
     },
     async mediaUrl(path) {
@@ -98,7 +100,7 @@ function supabaseBackend() {
       const hit = urlCache.get(path);
       if (hit && hit.exp > Date.now()) return hit.url;
       const data = check(await client.storage.from(BUCKET).createSignedUrl(path, 60 * 60 * 6));
-      urlCache.set(path, { url: data.signedUrl, exp: Date.now() + 1000 * 60 * 60 * 5 });
+      urlCache.set(path, { url: data.signedUrl, exp: Date.now() + 1000 * 60 * 60 * 5 }); saveUrls();
       return data.signedUrl;
     },
   };

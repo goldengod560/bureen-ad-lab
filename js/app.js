@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=285';
-import * as R from './rules.js?v=285';
-import { importHistory } from './importer.js?v=285';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=285';
+import { createBackend } from './data.js?v=286';
+import * as R from './rules.js?v=286';
+import { importHistory } from './importer.js?v=286';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=286';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -28,6 +28,20 @@ const posterTried = new Set();
 
 function Toast({ msg }) { return msg ? html`<div class="toast" role="status">${msg}</div>` : null; }
 
+// A small JPEG copy of an image for thumbnails, so lists don't download full-size originals.
+async function imagePoster(src) {
+  const url = typeof src === 'string' ? src : URL.createObjectURL(src);
+  try {
+    const im = new Image(); if (typeof src === 'string') im.crossOrigin = 'anonymous';
+    await new Promise((res, rej) => { im.onload = res; im.onerror = () => rej(new Error('Could not read the image')); im.src = url; setTimeout(() => rej(new Error('Timed out')), 20000); });
+    const w = Math.min(640, im.naturalWidth || 640), h = Math.round(w * (im.naturalHeight || 1) / (im.naturalWidth || 1));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+    if (!blob) throw new Error('No thumbnail');
+    return blob;
+  } finally { if (typeof src !== 'string') URL.revokeObjectURL(url); }
+}
+const thumbOf = (file) => (/^video/.test(file.type || '') ? videoPoster(file) : /^image\/(png|jpe?g|webp|gif|avif)/.test(file.type || '') ? imagePoster(file) : Promise.reject(new Error('no thumb')));
 // A still frame from a video, used as its thumbnail (videos otherwise show as black squares).
 async function videoPoster(src) {
   const url = typeof src === 'string' ? src : URL.createObjectURL(src);
@@ -55,10 +69,10 @@ async function downloadMedia(path, name) {
 function Media({ path, type, cls, onOpen, big, poster }) {
   const [url, setUrl] = useState(null);
   const isVid = /^video\//.test(type || '');
-  const usePoster = !big && isVid && poster;
+  const usePoster = !big && !!poster;
   const src = usePoster ? poster : path;
   useEffect(() => { let on = true; if (src) be.mediaUrl(src).then((u) => on && setUrl(u)).catch(() => {}); else setUrl(null); return () => { on = false; }; }, [src]);
-  if (usePoster) return html`<span class=${'thumb ' + (cls || '')}>${url ? html`<img src=${url} alt="" loading="lazy" />` : html`<span>…</span>`}<span class="play"><svg width="8" height="8" viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z" fill="#fff"/></svg></span></span>`;
+  if (usePoster) return html`<span class=${'thumb ' + (cls || '')}>${url ? html`<img src=${url} alt="" loading="lazy" decoding="async" />` : html`<span>…</span>`}${isVid && html`<span class="play"><svg width="8" height="8" viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z" fill="#fff"/></svg></span>`}</span>`;
   const inner = !path ? html`<span>No image</span>` : !url ? html`<span>…</span>`
     : isVid ? html`<video src=${url + '#t=0.1'} muted playsinline preload="metadata" controls=${!!big}></video>${!big && html`<span class="play"><svg width="8" height="8" viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z" fill="#fff"/></svg></span>`}`
     : html`<img src=${url} alt="" loading="lazy" />`;
@@ -130,15 +144,15 @@ function App() {
   // Make thumbnails for videos that don't have one yet, quietly in the background.
   useEffect(() => {
     if (!data) return;
-    const todo = data.ads.filter((a) => a.media_path && /^video/.test(a.media_type || '') && !(a.tags && a.tags.poster) && !posterTried.has(a.id));
+    const todo = data.ads.filter((a) => a.media_path && /^(video|image\/(png|jpe?g|webp|gif|avif))/.test(a.media_type || '') && !(a.tags && a.tags.poster) && !posterTried.has(a.id));
     if (!todo.length) return;
     let stop = false;
     (async () => {
       let made = 0;
-      for (const ad of todo.slice(0, 12)) {
+      for (const ad of todo.slice(0, 40)) {
         if (stop) break; posterTried.add(ad.id);
         try {
-          const url = await be.mediaUrl(ad.media_path); const blob = await videoPoster(url);
+          const url = await be.mediaUrl(ad.media_path); const blob = /^video/.test(ad.media_type) ? await videoPoster(url) : await imagePoster(url);
           const poster = await be.upload(ad.media_path.replace(/\.[^.]+$/, '') + '.poster.jpg', new File([blob], 'poster.jpg', { type: 'image/jpeg' }));
           await be.update('ads', ad.id, { tags: { ...(ad.tags || {}), poster } }); made++;
         } catch (e) { /* some browsers can't read some videos; skip */ }
@@ -780,7 +794,7 @@ function IdeaDrop({ product, reload, say }) {
       const fmt = /^video/.test(f.type) ? 'video' : 'image', stamp = `${product.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const media_path = await be.upload(`${stamp}.${extOf(f)}`, f);
       const tags = { unnamed: true, file: f.name };
-      if (fmt === 'video') { try { const pb = await videoPoster(f); tags.poster = await be.upload(`${stamp}.poster.jpg`, new File([pb], 'poster.jpg', { type: 'image/jpeg' })); } catch (e) { /* optional */ } }
+      { try { const pb = await thumbOf(f); tags.poster = await be.upload(`${stamp}.poster.jpg`, new File([pb], 'poster.jpg', { type: 'image/jpeg' })); } catch (e) { /* optional */ } }
       await be.insert('ads', { product_id: product.id, base_name: `Idea · ${day} · ${k + 1}`, format: fmt, media_path, media_type: f.type, stage: 'ideas', version: 1, tags, history: {} });
     };
     const q = files.map((f, k) => [f, k]);
@@ -867,7 +881,7 @@ function BulkForm(ctx) {
       const stamp = `${product.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const media_path = await be.upload(`${stamp}.${extOf(it.file)}`, it.file);
       const tags = { ...(ready ? { queue: Date.now() + i } : {}) };
-      if (it.fmt === 'video') { try { const pb = await videoPoster(it.file); tags.poster = await be.upload(`${stamp}.poster.jpg`, new File([pb], 'poster.jpg', { type: 'image/jpeg' })); } catch (e) { /* thumbnail is optional */ } }
+      { try { const pb = await thumbOf(it.file); tags.poster = await be.upload(`${stamp}.poster.jpg`, new File([pb], 'poster.jpg', { type: 'image/jpeg' })); } catch (e) { /* thumbnail is optional */ } }
       if (it.story) tags.files = [{ path: await be.upload(`${stamp}-916.${extOf(it.story)}`, it.story), type: it.story.type, label: '9:16' }];
       await be.insert('ads', { product_id: product.id, base_name: it.name.trim() || it.file.name, format: it.fmt, angle: angle || null, concept: concept || null, offer: '$6 per shirt · 6 for $36 · Free shipping', media_path, media_type: it.file.type, stage: ready ? 'next' : 'ideas', version: 1, tags, history: {} });
     }
@@ -1350,7 +1364,7 @@ function AdForm(ctx) {
       if (file) {
         const stamp = `${pidUse}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         media_path = await be.upload(`${stamp}.${extOf(file)}`, file); media_type = file.type; delete tags.poster;
-        if (/^video/.test(file.type)) { try { const pb = await videoPoster(file); tags.poster = await be.upload(`${stamp}.poster.jpg`, new File([pb], 'poster.jpg', { type: 'image/jpeg' })); } catch (e) { /* optional */ } }
+        { try { const pb = await thumbOf(file); tags.poster = await be.upload(`${stamp}.poster.jpg`, new File([pb], 'poster.jpg', { type: 'image/jpeg' })); } catch (e) { /* optional */ } }
       } else if (mode === 'version' && src.tags && src.tags.poster) tags.poster = src.tags.poster;
       if (mode === 'version' && !file && src.tags && src.tags.files) tags.files = src.tags.files;
       for (let k = 0; k < cards.length; k++) { const c = cards[k]; const cp = await be.upload(`${pidUse}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-c${k + 2}.${extOf(c)}`, c); tags.files = [...(tags.files || []), { path: cp, type: c.type, label: 'Card ' + (k + 2) }]; }
