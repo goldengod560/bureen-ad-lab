@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=291';
-import * as R from './rules.js?v=291';
-import { importHistory } from './importer.js?v=291';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=291';
+import { createBackend } from './data.js?v=292';
+import * as R from './rules.js?v=292';
+import { importHistory } from './importer.js?v=292';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=292';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -382,8 +382,12 @@ function cardInfo(ad, ctx) {
     const h = mainHealth(ad, data, product);
     const chip = trial ? ['On trial', 'live'] : tags.fatiguing ? ['Fatiguing', 'mid'] : h && h.money === 'below' ? ['Below break-even', 'fail'] : h && h.creative === 'fatigue' ? ['Possible fatigue', 'mid'] : null;
     // Two lines: the last 7 days (what the tag is about) and all time.
-    const wk = h && h.cur.spend > 0 ? `Last 7 days ${R.xroas(h.cur.roas)} · ${h.cur.purchases} buys · ${shortMoney(h.cur.spend)}` : h ? 'Last 7 days: no spend' : null;
-    const at = q ? `All time ${R.xroas(q.roas)} · ${shortMoney(q.spend)}` : null;
+    const mf = mainFrom(ad, data), lastD = lastMetaDay(data), fresh = mf && (!lastD || mf > lastD);
+    if (fresh) return { line: `In Main since ${mdLabel(mf)}`, line2: 'First Main numbers come with the next Ads Manager file.', chip: trial ? 'On trial' : null, tone: 'live', glow: 'pass' };
+    const sinceTxt = mf && lastD && R.daysBetween(mf, lastD) < 6 ? `Since ${mdLabel(mf)}` : 'Last 7 days';
+    const wk = h && h.cur.spend > 0 ? `${sinceTxt} ${R.xroas(h.cur.roas)} · ${h.cur.purchases} buys · ${shortMoney(h.cur.spend)}` : h ? `${sinceTxt}: no spend` : null;
+    const tm = mf ? sumRows(rowsForAd(ad, data.meta_days).filter((r) => r.day >= mf)) : null;
+    const at = tm ? (tm.spend ? `In Main since ${mdLabel(mf)}: ${R.xroas(tm.roas)} · ${shortMoney(tm.spend)}` : null) : q ? `All time ${R.xroas(q.roas)} · ${shortMoney(q.spend)}` : null;
     return { line: wk || stats || 'In Main', line2: wk ? at : null, chip: chip && chip[0], tone: chip && chip[1], glow: tags.fatiguing ? 'mid' : 'pass' };
   }
   if (ad.stage === 'next') {
@@ -400,13 +404,50 @@ function cardInfo(ad, ctx) {
 // One signal per ad (shown in the Stocks look). Suggestions only: nothing is sent to Meta.
 const SIG = { buy: ['OUTPERFORM', 'Beating break-even by a lot. Keep it running and make new versions of it.'], hold: ['HOLD', 'Running fine. Nothing to do.'],
   sell: ['SELL', 'Losing money. Turn it off in Meta, or swap in a Bench ad.'], dec: ['DECIDE TODAY', 'Its test or trial ends. Keep it or cut it.'], wait: ['WAIT', 'Test still running. No decision until its last day.'] };
+// Main stints: every time an ad went into Main and (if it left) the day it came out.
+function mainStints(ad) {
+  const t = ad.tags || {};
+  if (Array.isArray(t.mainStints) && t.mainStints.length) return t.mainStints;
+  return t.mainSince ? [{ from: t.mainSince, to: ad.stage === 'main' ? null : t.offOn || null }] : [];
+}
+function enterMain(tags, date) {
+  const st = mainStints({ tags, stage: 'x' }).map((x) => ({ ...x, to: x.to || date }));
+  return { ...tags, mainSince: date, mainStints: [...st.filter((x) => x.from !== date), { from: date, to: null }] };
+}
+function leaveMain(tags, date, since) {
+  const st = mainStints({ tags, stage: 'main' });
+  if (!st.length) return since ? { ...tags, mainStints: [{ from: since, to: date }] } : tags;
+  return { ...tags, mainStints: st.map((x, i) => (i === st.length - 1 && !x.to ? { ...x, to: date } : x)) };
+}
+// Testing and Main periods for the ad detail: test start → the day it ended or was stopped, then each Main stint.
+function adTimeline(ad, data) {
+  const out = [];
+  for (const t of data.tests.filter((x) => x.ad_id === ad.id && x.stage === 1 && x.start_date && !isDupTest(x)).sort((a, b) => a.start_date.localeCompare(b.start_date))) {
+    const c = t.conditions || {}, stop = c.stoppedOn || null, end = stop || (t.status === 'active' && R.today() <= testEnd(t, data) ? null : testEnd(t, data));
+    out.push({ label: 'Testing', tone: 'live', from: t.start_date, to: end, days: R.daysBetween(t.start_date, end || R.today()) + 1, note: stop ? 'stopped early' : t.result ? (R.RESULTS[t.result] || {}).label || t.result : t.status === 'active' ? 'running' : '' });
+  }
+  const stints = mainStints(ad).length ? mainStints(ad) : ad.stage === 'main' && mainSinceOf(ad, data) ? [{ from: mainSinceOf(ad, data), to: null }] : [];
+  for (const m of stints) out.push({ label: 'Main', tone: 'pass', from: m.from, to: m.to, days: R.daysBetween(m.from, m.to || R.today()) + 1, note: m.to ? 'turned off' : 'running' });
+  const off = (ad.tags || {}).offOn; if (off && !mainStints(ad).some((m) => m.to === off) && ad.stage === 'exhausted') out.push({ label: 'Off', tone: 'muted', from: off, to: off, days: 1, note: (ad.tags || {}).offReason || '' });
+  return out.sort((a, b) => a.from.localeCompare(b.from));
+}
+// Rows from the day it went into Main (the current stint), so Main numbers never include its test.
+const localDay = (ts) => { const d = new Date(ts); return isNaN(d) ? null : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+// When it last went into Main: saved date, or (older moves) the move you logged.
+function mainSinceOf(ad, data) {
+  if (ad.stage !== 'main') return null;
+  const t = ad.tags || {}; if (t.mainSince) return t.mainSince;
+  const d = (data && data.decisions || []).filter((x) => x.ad_id === ad.id && /Main/.test(x.choice || '') && /^(Moved to Main|Put in Main|Straight to Main)/.test(x.choice || '')).map((x) => x.day || localDay(x.created_at)).filter(Boolean).sort().pop();
+  return d || null;
+}
+const mainFrom = (ad, data) => mainSinceOf(ad, data);
 // How many days an ad has been in Main (from when you moved it there).
 function mainDay(ad, data) {
   if (ad.stage !== 'main') return null;
   const t2 = data.tests.filter((t) => t.ad_id === ad.id && t.stage === 2).sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)))[0];
   // Fallback: the first day it ran outside a test campaign in your Ads Manager files.
   const firstMain = () => rowsForAd(ad, data.meta_days).filter((r) => !/test/i.test(r.campaign || '')).reduce((m, r) => (!m || r.day < m ? r.day : m), null);
-  const since = (ad.tags || {}).mainSince || (t2 && t2.start_date) || firstMain() || ad.launched_on;
+  const since = mainSinceOf(ad, data) || (t2 && t2.start_date) || firstMain() || ad.launched_on;
   return since ? { since, day: Math.max(1, R.daysBetween(since, R.today()) + 1) } : null;
 }
 // The early check during a test: from your early-stop day on, did it hit the stop rule? (status only, you decide)
@@ -567,7 +608,8 @@ async function moveAds(ids, to, data, note) {
   for (const id of ids) {
     const ad = data.ads.find((a) => a.id === id); if (!ad || ad.stage === to) continue;
     await closeTestFor(ad, to, data);
-    await be.update('ads', id, to === 'next' ? { stage: to, tags: { ...(ad.tags || {}), queue: Date.now() } } : { stage: to });
+    const tg = to === 'main' ? enterMain(ad.tags || {}, R.today()) : ad.stage === 'main' ? leaveMain(ad.tags || {}, R.today(), mainSinceOf(ad, data)) : null;
+    await be.update('ads', id, to === 'next' ? { stage: to, tags: { ...(tg || ad.tags || {}), queue: Date.now() } } : { stage: to, ...(tg ? { tags: tg } : {}) });
     try { await be.insert('decisions', { product_id: ad.product_id, ad_id: id, kind: 'move', choice: `Moved to ${R.stageLabel(to)}`, reason: note || '' }); } catch (e) { /* log only */ }
   }
 }
@@ -1093,6 +1135,8 @@ function AdDetail(ctx) {
   const log = (kind, choice, reason) => be.insert('decisions', { product_id: ad.product_id, ad_id: ad.id, kind, choice, reason: reason || '' });
   const move = async (to, note, patch) => {
     const p2 = { stage: to, ...(patch || {}) };
+    if (to === 'main' && ad.stage !== 'main') p2.tags = enterMain((patch && patch.tags) || tags, R.today());
+    else if (ad.stage === 'main' && to !== 'main') p2.tags = leaveMain((patch && patch.tags) || tags, R.today(), mainSinceOf(ad, data));
     if (to === 'next' && ad.stage !== 'next') p2.tags = { ...((patch && patch.tags) || tags), queue: Date.now() };
     try { await be.update('ads', ad.id, p2); }
     catch (e) { say('Could not move: ' + e.message); await reload(); return; }
@@ -1179,6 +1223,7 @@ function AdDetail(ctx) {
           <button class="btn sm" onClick=${() => setModal({ type: AdForm, props: { mode: 'version', adId: ad.id } })}>New version</button>
           <span class="spacer"></span>
           ${confirmDel ? html`<span class="small">Delete for good?</span><button class="btn sm danger" onClick=${del}>Delete</button><button class="btn sm ghost" onClick=${() => setConfirmDel(false)}>Keep</button>` : html`<button class="btn sm ghost danger" onClick=${() => setConfirmDel(true)}>Delete</button>`}</div>
+        ${(() => { const tl = adTimeline(ad, data); return tl.length ? html`<div class="panel"><h2>Timeline</h2><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${mdLabel(x.from)}${x.to ? ' → ' + mdLabel(x.to) : ' → now'}</b><span class="tiny muted">${x.days} day${x.days === 1 ? '' : 's'}${x.note ? ' · ' + x.note : ''}</span></div>`)}</div></div>` : null; })()}
         ${family.length > 0 && html`<div class="panel"><h2>Versions</h2>${family.map((f) => html`<button class="card" onClick=${() => setModal({ type: AdDetail, props: { adId: f.id } })}><${Media} path=${f.media_path} type=${f.media_type} /><span class="t"><span class="nm">${displayName(f)}</span><span class="ln">${R.stageLabel(f.stage)}</span></span></button>`)}</div>`}
       </div>
       <div class="stack">
@@ -1664,7 +1709,7 @@ function MainForm(ctx) {
   const start = async () => {
     if (emergency && !f.note.trim()) { say('Add a short reason for skipping the test.'); return; }
     await be.insert('tests', { ad_id: ad.id, product_id: ad.product_id, stage: 2, start_date: f.date, planned_days: rules.stage2Max, status: 'active', conditions: { baseRoas: R.num(f.base), method: emergency ? 'Straight to Main (no test)' : undefined, emergency: !!emergency } });
-    const patch = { stage: 'main', tags: { ...(ad.tags || {}), ready: false, fatiguing: false, mainSince: f.date } };
+    const patch = { stage: 'main', tags: { ...enterMain(ad.tags || {}, f.date), ready: false, fatiguing: false } };
     if (emergency || !ad.launched_on) { patch.launched_on = f.date; patch.setup_era = R.eraOf(f.date); }
     await be.update('ads', ad.id, patch);
     await be.insert('decisions', { product_id: ad.product_id, ad_id: ad.id, kind: 'move', day: f.date, choice: emergency ? 'Straight to Main without a test' : 'Put in Main (Stage 2)', reason: f.note || 'Budget unchanged' });
@@ -1690,7 +1735,7 @@ function MainForm(ctx) {
   const record = async (held, dest) => {
     const base = cmp && cmp.b != null ? cmp.b.toFixed(2) : f.base || (test.conditions || {}).baseRoas || '?', aft = cmp && cmp.a != null ? cmp.a.toFixed(2) : f.after || '?';
     await be.update('tests', test.id, { status: 'complete', result: held ? 'held' : 'not_held', result_reason: `Main ROAS ${base}x before, ${aft}x after.${cmp && cmp.me != null ? ` This ad ${cmp.me.toFixed(2)}x.` : ''}`, override_reason: f.note || null });
-    if (!held) await be.update('ads', ad.id, { stage: dest, tags: { ...(ad.tags || {}), notHeld: true } });
+    if (!held) await be.update('ads', ad.id, { stage: dest, tags: { ...leaveMain(ad.tags || {}, R.today(), mainSinceOf(ad, data)), notHeld: true } });
     await be.insert('decisions', { product_id: ad.product_id, ad_id: ad.id, test_id: test.id, kind: 'result', choice: held ? 'Held in Main' : `Didn't hold in Main, moved to ${R.stageLabel(dest)}`, reason: f.note || (cmp ? cmp.why : '') });
     await reload(); close(); say(held ? 'Kept in Main' : 'Moved to ' + R.stageLabel(dest));
   };
@@ -1745,7 +1790,7 @@ function ExhaustForm(ctx) {
   const go = async () => {
     const s2 = data.tests.find((t) => t.ad_id === ad.id && t.status === 'active');
     if (s2) await be.update('tests', s2.id, { status: 'stopped', result_reason: 'Turned off: ' + f.reason });
-    await be.update('ads', ad.id, { stage: 'exhausted', tags: { ...(ad.tags || {}), fatiguing: false, offReason: f.reason, offOn: f.date } });
+    await be.update('ads', ad.id, { stage: 'exhausted', tags: { ...(ad.stage === 'main' ? leaveMain(ad.tags || {}, f.date, mainSinceOf(ad, data)) : ad.tags || {}), fatiguing: false, offReason: f.reason, offOn: f.date } });
     await be.insert('decisions', { product_id: ad.product_id, ad_id: ad.id, kind: 'kill', day: f.date, choice: 'Turned off in Main: ' + f.reason, reason: f.note });
     await reload(); close(); say('Moved to Exhausted');
   };
@@ -2261,11 +2306,12 @@ function StockCard(props) {
   const be0 = R.econOf(p).opBE || 2.85;
   const ci = cardInfo(ad, props), sg = adSignal(ad, data), t = ad.tags || {};
   const last = lastMetaDay(data);
-  const w = last ? adRange(ad, data, R.addDays(last, -6), last) : null;
+  const mfC = mainFrom(ad, data), wFrom = last ? [R.addDays(last, -6), mfC || ''].sort().pop() : null;
+  const w = last && (!mfC || mfC <= last) ? adRange(ad, data, wFrom, last) : null;
   const q = quickStats(ad, data);
   const fin = ad.stage !== 'main' && ad.stage !== 'testing', fw = fin ? adWin(ad, data) : null;
   const has7 = !fin && w && w.spend > 0;
-  let big = has7 ? w.roas : q ? q.roas : null, bigl = has7 ? 'ROAS 7d' : q ? (fin ? 'final ROAS' : 'ROAS all time') : '';
+  let big = has7 ? w.roas : q && !mfC ? q.roas : null, bigl = has7 ? (mfC && wFrom === mfC ? 'ROAS since ' + mdLabel(mfC) : 'ROAS 7d') : q && !mfC ? (fin ? 'final ROAS' : 'ROAS all time') : '';
   if (fw && fw.kind === 'testres') { big = fw.t.spend ? fw.t.roas : null; bigl = `test ROAS · ${fw.days} days`; }
   const gr = ['main', 'bench', 'exhausted', 'mid', 'failed', 'retired', 'retest', 'seasonal'].includes(ad.stage) ? adGrade(ad, data, p) : null;
   const click = () => (select ? onToggle(ad.id) : setModal({ type: AdDetail, props: { adId: ad.id } }));
@@ -2463,6 +2509,7 @@ function StockQuote(p) {
             <select class="inp" style="width:auto;min-height:36px" value=${ad.stage} onChange=${(e) => (e.target.value === 'testing' && !active ? setModal({ type: LaunchForm, props: { adId: ad.id } }) : move(e.target.value, 'Moved by hand'))}>
               ${[...R.STAGES, ...R.SHELVES].map((s) => html`<option value=${s.key}>${skName(s.key)}</option>`)}</select></label>
           <div class="tiny muted" style="text-align:center">Logs it here. You change it in Meta.</div></section>
+        ${(() => { const tl = adTimeline(ad, data); return tl.length ? html`<section class="panel"><b>Timeline</b><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${mdLabel(x.from)}${x.to ? ' → ' + mdLabel(x.to) : ' → now'}</b><span class="tiny muted">${x.days} day${x.days === 1 ? '' : 's'}${x.note ? ' · ' + x.note : ''}</span></div>`)}</div></section>` : null; })()}
         <section class=${'panel' + (alertHit ? ' skalert' : '')}><div class="row"><b>🔔 Price alert</b><span class="spacer"></span>${alertHit && html`<span class="sig sig-sell">TRIGGERED</span>`}</div>
           <div class="row small" style="gap:6px">Tell me if 7-day ROAS drops below <input class="inp" style="width:70px;min-height:32px" inputmode="decimal" placeholder=${be0.toFixed(2)} value=${al} onInput=${(e) => setAl(e.target.value)} />x <button class="btn sm" onClick=${saveAlert}>Save</button></div>
           <div class="tiny muted">Shows on the Overview under News when it happens.</div></section>
@@ -4015,7 +4062,7 @@ const linkCtr = (t) => (t && t.impressions && t.link_clicks ? t.link_clicks / t.
 function mainHealth(ad, data, product) {
   const w = healthWindow(data); if (!w) return null;
   const rules = R.rulesOf(product), econ = R.econOf(product);
-  const rows = rowsForAd(ad, data.meta_days);
+  const mf = mainFrom(ad, data), rows = rowsForAd(ad, data.meta_days).filter((r) => !mf || r.day >= mf);
   const pick = (a, b) => sumRows(rows.filter((r) => r.day >= a && r.day <= b));
   const cur = pick(w.a, w.end), prev = pick(w.pb, w.pe), rec = pick(w.r, w.end);
   const c0 = linkCtr(prev), c1 = linkCtr(cur), c3 = linkCtr(rec);
