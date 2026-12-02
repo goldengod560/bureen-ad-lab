@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=286';
-import * as R from './rules.js?v=286';
-import { importHistory } from './importer.js?v=286';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=286';
+import { createBackend } from './data.js?v=287';
+import * as R from './rules.js?v=287';
+import { importHistory } from './importer.js?v=287';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=287';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -3377,7 +3377,7 @@ function MonthByMonth({ data, reload, say }) {
       <div class="skmbars" ref=${(el) => { if (el && !el.dataset.sc) { el.dataset.sc = '1'; requestAnimationFrame(() => { el.scrollLeft = el.scrollWidth; }); } }}>${last12.map((r) => html`<div title=${`${r.label}: sales ${R.money0(r.rev)}, profit ${r.profit == null ? '—' : signMoney(r.profit)}`}><span class="tiny">${'$' + (r.rev / 1000).toFixed(1) + 'k'}</span>
         <span class="skmb2"><i style=${`height:${Math.round(r.rev / mx * 120)}px;background:#4A8CFF`}></i><i class=${r.profit != null && r.profit < 0 ? 'neg' : ''} style=${`height:${Math.round(Math.abs(r.profit || 0) / mxp * 60)}px`}></i></span>
         <span class=${'tiny ' + (r.profit == null ? 'muted' : r.profit >= 0 ? 'pos' : 'neg')}>${r.profit == null ? '—' : signMoney(r.profit)}</span><span class="tiny muted">${r.label.slice(0, 3)}${yr(r)}</span></div>`)}</div></section>
-    <${CostTrend} periods=${periods} reload=${reload} say=${say} />`;
+    <${CostTrend} periods=${periods} reload=${reload} say=${say} products=${data.products} />`;
 }
 
 // =================== Stocks look: Closed positions (Archive) ===================
@@ -4896,7 +4896,7 @@ function Goal(ctx) {
         ${periods.slice().reverse().map((x) => { const pr = periodProfit(x, st); return html`<tr><td class="mono">${R.shortDate(x.from)} to ${R.shortDate(x.to)}</td><td>${R.money0(x.rev)}<br/><span class="tiny muted">${x.revType === 'net' ? 'Shopify net' : 'Triple Whale'}</span></td><td>${R.money0(x.spend)}</td><td>${x.spend ? R.xroas(x.rev / x.spend) : '—'}</td><td>${x.orders || '—'}</td><td>${R.money0(pr.value)}<br/><span class="tiny muted">${pr.how === 'exact' ? 'exact' : pr.how === 'full' ? (x.costFinal ? 'final' : 'cost not final yet') : pr.how === 'mixed' ? 'some costs estimated' : pr.how === 'tw' ? 'Triple Whale' : 'estimate'}</span></td><td><button class="link small" onClick=${() => setModal({ type: PeriodForm, props: { id: x.id } })}>Edit</button></td></tr>`; })}</tbody></table></div>` : html`<div class="empty">No numbers yet.</div>`)}
       ${stock.length > 0 && html`<div class="tiny muted">Stock orders: ${stock.slice(0, 4).map((x) => `${R.shortDate(x.day)} ${R.money0(x.amount)}${x.note ? ' (' + x.note + ')' : ''}`).join(' · ')}</div>`}
     </section>
-    <${CostTrend} periods=${periods} reload=${reload} say=${say} />
+    <${CostTrend} periods=${periods} reload=${reload} say=${say} products=${data.products} />
     <section class="panel"><div class="row"><h2 style="margin:0">Plan and what-ifs</h2><span class="spacer"></span><button class="link small" onClick=${() => setWhatif(!whatif)}>${whatif ? 'Hide' : 'Show'}</button></div>
       ${!whatif ? html`<div class="small muted">Calculator, profit per pack and what moves the needle.</div>` : html`<div class="grid2">
         <div class="stack">
@@ -5023,12 +5023,13 @@ function costRows(periods, st) {
     const label = g.month ? `${MON_LONG[+g.key.slice(5) - 1].slice(0, 3)} ${g.key.slice(0, 4)}${g.days < dim ? ` (${g.days} days)` : ''}` : `${MON_LONG[+g.from.slice(5, 7) - 1].slice(0, 3)}–${MON_LONG[+g.to.slice(5, 7) - 1].slice(0, 3)} ${g.to.slice(0, 4)}`;
     // Profit: from every entry you made for those days (exact profits included), same as Goals.
     const pr = sumRange(dmAll, g.from, g.to), profit = pr.days ? pr.profit : null;
-    return { ...g, label, profit, profDay: profit != null ? profit / pr.days : null, perDay: g.rev / g.days, ordDay: g.orders / g.days, aov: g.net / g.orders, ship: g.shipOrd ? g.shipLab / g.shipOrd : null, fee: g.feeSales ? (g.fees - g.feeOrd * (R.num(st.feeFixed) || 0.3)) / g.feeSales * 100 : null };
+    return { ...g, label, profit, mer: pr.days && pr.spend > 0 ? pr.rev / pr.spend : null, spend: pr.days ? pr.spend : null, profDay: profit != null ? profit / pr.days : null, perDay: g.rev / g.days, ordDay: g.orders / g.days, aov: g.net / g.orders, ship: g.shipOrd ? g.shipLab / g.shipOrd : null, fee: g.feeSales ? (g.fees - g.feeOrd * (R.num(st.feeFixed) || 0.3)) / g.feeSales * 100 : null };
   });
   return rows;
 }
-function CostTrend({ periods, reload, say }) {
+function CostTrend({ periods, reload, say, products }) {
   const st = R.storeEcon();
+  const merBE = (() => { try { const c = (products || []).find((p) => p.kind === 'crew') || (products || [])[0]; return c ? R.storeBE(R.econOf(c)).roas : null; } catch (e) { return null; } })();
   const [open, setOpen] = useState(() => { try { return localStorage.getItem('adlab-costs') !== '0'; } catch (e) { return true; } });
   const flip = () => { setOpen(!open); try { localStorage.setItem('adlab-costs', open ? '0' : '1'); } catch (e) {} };
   const rows = costRows(periods, st);
@@ -5048,17 +5049,19 @@ function CostTrend({ periods, reload, say }) {
     ${!open ? '' : html`
       ${sug.map((x) => html`<div class="status live small row" style="gap:8px;flex-wrap:wrap"><span class="grow">${x.text}</span><button class="btn sm" onClick=${() => apply(x)}>Update Rules to ${x.k === 'feePct' ? x.v + '%' : R.money(x.v)}</button></div>`)}
       <div class="tiny muted">↑ ↓ = change vs the month before · <span style="cursor:help;text-decoration:underline dotted" title="Same = moved less than 1% from the month before (up or down). That's normal noise, so it gets no arrow." onClick=${() => say('Same = moved less than 1% from the month before (up or down). That is normal noise, so it gets no arrow.')}>same*</span></div>
-      <div class="tscroll"><table class="t"><thead><tr><th>Month</th><th>Sales</th><th>Profit</th><th>Orders</th><th>Avg order</th><th>Shipping / order</th><th>Fees</th></tr></thead><tbody>
+      <div class="tscroll"><table class="t"><thead><tr><th>Month</th><th>Sales</th><th>Profit</th><th>MER</th><th>Ad spend</th><th>Orders</th><th>Avg order</th><th>Shipping / order</th><th>Fees</th></tr></thead><tbody>
         ${rows.slice().reverse().map((r) => { const i = rows.indexOf(r); return html`<tr><td class="mono">${r.label}</td>
           <td class="mono">${R.money0(r.rev)}${chg(r.perDay, i && r.month && rows[i - 1].month ? rows[i - 1].perDay : null, true)}</td>
           <td class="mono">${r.profit == null ? html`<span class="muted">—</span>` : html`<span class=${r.profit >= 0 ? 'good' : 'bad'}>${signMoney(r.profit)}</span>`}${chg(r.profDay, i && r.month && rows[i - 1].month ? rows[i - 1].profDay : null, true)}</td>
+          <td class="mono">${r.mer == null ? html`<span class="muted">—</span>` : html`<span class=${merBE ? (r.mer >= merBE ? 'good' : 'bad') : ''}>${r.mer.toFixed(2)}x</span>`}${chg(r.mer, i && r.month && rows[i - 1].month ? rows[i - 1].mer : null, true)}</td>
+          <td class="mono">${r.spend == null ? html`<span class="muted">—</span>` : R.money0(r.spend)}</td>
           <td class="mono">${r.orders}${chg(r.ordDay, i && r.month && rows[i - 1].month ? rows[i - 1].ordDay : null, true)}</td>
           <td class="mono">${R.money(r.aov)}${chg(r.aov, i && r.month && rows[i - 1].month ? rows[i - 1].aov : null, true)}</td>
           <td class="mono">${r.ship == null ? html`<span class="muted">—</span>` : R.money(r.ship)}${chg(r.ship, prevOf(i, 'ship'), false, false)}</td>
           <td class="mono">${r.fee == null ? html`<span class="muted">—</span>` : r.fee.toFixed(2) + '%'}${chg(r.fee, prevOf(i, 'fee'), false, false)}</td></tr>`; })}
-        <tr><td class="muted">Rules use</td><td></td><td></td><td></td><td></td><td class="mono muted">${R.money(R.num(st.ship) || 7.6)}</td><td class="mono muted">${(R.num(st.feePct) || 2.9).toFixed(2)}%</td></tr>
+        <tr><td class="muted">Rules use</td><td></td><td></td><td class="mono muted">${merBE ? 'BE ' + merBE.toFixed(2) + 'x' : ''}</td><td></td><td></td><td></td><td class="mono muted">${R.money(R.num(st.ship) || 7.6)}</td><td class="mono muted">${(R.num(st.feePct) || 2.9).toFixed(2)}%</td></tr>
       </tbody></table></div>
-      <div class="tiny muted">Shopify net sales. Profit is after ads and every cost, from the numbers you entered (same as Goals). ↑/↓ compares with the month before, per day, so a month in progress compares fairly. Green = good direction. Fees: the % part after 30¢ an order.</div>`}
+      <div class="tiny muted">Shopify net sales. Profit is after ads and every cost, from the numbers you entered (same as Goals). ↑/↓ compares with the month before, per day, so a month in progress compares fairly. Green = good direction. MER = all sales ÷ all Meta ad spend that month; green when it's above the store break-even. Fees: the % part after 30¢ an order.</div>`}
   </section>`;
 }
 function PeriodForm(ctx) {
