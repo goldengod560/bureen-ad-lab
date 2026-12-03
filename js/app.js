@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=295';
-import * as R from './rules.js?v=295';
-import { importHistory } from './importer.js?v=295';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=295';
+import { createBackend } from './data.js?v=296';
+import * as R from './rules.js?v=296';
+import { importHistory } from './importer.js?v=296';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=296';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -429,17 +429,22 @@ function adTimeline(ad, data) {
     return { label: 'Testing', tone: 'live', from: t.start_date, to: end, days: R.daysBetween(t.start_date, end || R.today()) + 1, note: stop ? 'stopped early' : t.result ? (R.RESULTS[t.result] || {}).label || t.result : t.status === 'active' ? (end ? 'finished · needs a result' : 'running') : '' }; });
   const rows = rowsForAd(ad, data.meta_days).filter((r) => (r.spend || 0) > 0);
   const inTest = (d) => tPer.some((x) => d >= x.from && d <= (x.to || R.today()));
+  const campOf = (a, b) => [...new Set(rows.filter((x) => x.day >= a && x.day <= b).map((x) => x.campaign).filter(Boolean))];
+  const cTxt = (a, b) => { const c = campOf(a, b); return c.length ? ` · ${c.length === 1 ? 'campaign' : 'campaigns'} ${c.slice(0, 2).map((x) => '"' + x + '"').join(', ')}` : ''; };
   const runsOf = (days) => { const u = [...new Set(days)].sort(), res = []; for (const d of u) { const r = res[res.length - 1]; if (r && R.daysBetween(r.to, d) <= 4) r.to = d; else res.push({ from: d, to: d }); } return res; };
   // Testing from the files when the app has no test for it (older ads): days in a test campaign.
-  if (!tPer.length) for (const r of runsOf(rows.filter((x) => /test/i.test(x.campaign || '')).map((x) => x.day))) tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: r.to, days: R.daysBetween(r.from, r.to) + 1, note: 'from your files' });
+  // A test lasts about a week, so a run in a test campaign much longer than that was really it running for sales: shown as Main.
+  const longRuns = [];
+  if (!tPer.length) for (const r of runsOf(rows.filter((x) => /test/i.test(x.campaign || '')).map((x) => x.day))) { const dd = R.daysBetween(r.from, r.to) + 1; if (dd > 12) longRuns.push(r); else tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: r.to, days: dd, note: 'from your files' + cTxt(r.from, r.to) }); }
   out.push(...tPer);
   const isSale = ad.stage === 'seasonal', lbl = isSale ? 'Sale' : 'Main';
   const saved = mainStints(ad).length ? mainStints(ad) : ad.stage === 'main' && mainSinceOf(ad, data) ? [{ from: mainSinceOf(ad, data), to: null }] : [];
   const firstSaved = saved.length ? saved[0].from : null;
   // Older Main runs from the files (before the first saved date, outside any test).
-  const fileRuns = runsOf(rows.filter((x) => !/test/i.test(x.campaign || '') && !inTest(x.day) && (!firstSaved || x.day < firstSaved)).map((x) => x.day));
+  const inLong = (d) => longRuns.some((r) => d >= r.from && d <= r.to);
+  const fileRuns = runsOf(rows.filter((x) => (!/test/i.test(x.campaign || '') || inLong(x.day)) && !inTest(x.day) && (!firstSaved || x.day < firstSaved)).map((x) => x.day));
   fileRuns.forEach((r, i) => { const live = !saved.length && i === fileRuns.length - 1 && (ad.stage === 'main' || ad.stage === 'seasonal') && !tg.off && last && R.daysBetween(r.to, last) <= 2;
-    out.push({ label: lbl, tone: 'pass', from: r.from, to: live ? null : r.to, days: R.daysBetween(r.from, live ? R.today() : r.to) + 1, note: live ? 'running' : 'turned off', src: 'file' }); });
+    out.push({ label: lbl, tone: 'pass', from: r.from, to: live ? null : r.to, days: R.daysBetween(r.from, live ? R.today() : r.to) + 1, note: (live ? 'running' : 'turned off') + ' · from your files' + cTxt(r.from, r.to), src: 'file' }); });
   for (const m of saved) out.push({ label: lbl, tone: 'pass', from: m.from, to: m.to, days: R.daysBetween(m.from, m.to || R.today()) + 1, note: m.to ? 'turned off' : 'running', editable: !m.to });
   (tg.pastRuns || []).forEach((m, i) => out.push({ label: m.kind || 'Main', tone: m.kind === 'Testing' ? 'live' : m.kind === 'Off' ? 'muted' : 'pass', from: m.from, to: m.to || null, past: true, idx: i, approx: !!m.approx, days: m.to ? R.daysBetween(m.from, m.to) + 1 : null, note: m.approx ? 'rough dates, added by you' : 'added by you' }));
   const off = tg.offOn || tg.off; const lastEnd = out.reduce((m, x) => (x.to && (!m || x.to > m) ? x.to : m), null);
