@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=302';
-import * as R from './rules.js?v=302';
-import { importHistory } from './importer.js?v=302';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=302';
+import { createBackend } from './data.js?v=303';
+import * as R from './rules.js?v=303';
+import { importHistory } from './importer.js?v=303';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=303';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -5136,7 +5136,9 @@ function ReportCard({ data, dm, months, before }) {
   const grade = !g0 || g0.actual == null ? null : g0.status;
   return html`<section class="panel"><div class="row" style="gap:8px;flex-wrap:wrap"><h2 style="margin:0">Report card</h2><select value=${ym} onChange=${(e) => setSel(e.target.value)}>${opts.slice().reverse().map((k) => html`<option value=${k}>${name(k)}</option>`)}</select><span class="spacer"></span><button class="link small" onClick=${flip}>${open ? 'Hide details' : 'Show details'}</button></div>
     <div class="mp-tiles">
-      <div class="mp-tile"><small class="row" style="gap:6px">Profit${g && r.s0.days ? html`<span class=${'gbadge t-' + gradeTone(monthGrade(r.s0.profit, g.lo, g.hi))} style="position:static;height:20px">${monthGrade(r.s0.profit, g.lo, g.hi)}</span>` : ''}</small><b class=${grade === 'hit' || grade === 'crushed' ? 'good' : grade === 'missed' ? 'bad' : ''}>${r.s0.days ? R.money0(r.s0.profit) : '—'}</b><span>${!g.pre ? `Goal ${R.money0(g.lo)}–${R.money0(g.hi)}${grade ? ' · ' + ({ hit: 'Hit', crushed: 'Crushed it', close: 'Close', missed: 'Missed' }[grade] || '') : ''}` : `Before the plan · graded vs the Rebuild goal (${R.money0(g.lo)}–${R.money0(g.hi)})`}${r.s0.days && r.p0.days ? html` · ${D(r.s0.profit, r.p0.profit, R.money0)}` : ''}</span>${r.s0.days && r.s0.days < R.daysBetween(ym + '-01', monthEnd(ym)) + 1 ? html`<span>Numbers for ${r.s0.days} days only</span>` : ''}</div>
+      <div class="mp-tile"><small class="row" style="gap:6px">Profit${g && r.s0.days ? html`<span class=${'gbadge t-' + gradeTone(monthGrade(r.s0.profit, g.lo, g.hi))} style="position:static;height:20px">${monthGrade(r.s0.profit, g.lo, g.hi)}</span>` : ''}</small><b class=${grade === 'hit' || grade === 'crushed' ? 'good' : grade === 'missed' ? 'bad' : ''}>${r.s0.days ? R.money0(r.s0.profit) : '—'}</b><span>${!g.pre ? `Goal ${R.money0(g.lo)}–${R.money0(g.hi)}${grade ? ' · ' + ({ hit: 'Hit', crushed: 'Crushed it', close: 'Close', missed: 'Missed' }[grade] || '') : ''}` : `Before the plan · graded vs the Rebuild goal (${R.money0(g.lo)}–${R.money0(g.hi)})`}${r.s0.days && r.p0.days ? html` · ${D(r.s0.profit, r.p0.profit, R.money0)}` : ''}</span>${r.s0.days && r.s0.days < R.daysBetween(ym + '-01', monthEnd(ym)) + 1 ? html`<span>Numbers for ${r.s0.days} days only</span>` : ''}${(() => { const m = (o) => (o && o.days && o.rev ? { net: o.profit / o.rev * 100, pre: (o.before + o.spend) / o.rev * 100 } : null), a = m(r.s0), b = m(r.p0);
+          if (!a) return ''; const dp = (x, y) => (y == null ? '' : html` <span class=${x >= y ? 'good' : 'bad'}>${x >= y ? '↑' : '↓'} ${Math.abs(x - y).toFixed(1)} pts</span>`);
+          return html`<span><b style="font-size:inherit;color:var(--ink)">${a.net.toFixed(1)}%</b> profit margin${dp(a.net, b && b.net)} · <b style="font-size:inherit;color:var(--ink)">${a.pre.toFixed(1)}%</b> before ads${dp(a.pre, b && b.pre)}</span>`; })()}</div>
       <div class="mp-tile"><small>Sales · ads</small><b>${r.s0.days ? R.money0(r.s0.rev) : '—'}</b><span>${r.s0.days ? html`Ads ${R.money0(r.s0.spend)} · ${r.s0.spend ? R.xroas(r.s0.rev / r.s0.spend) : '—'} blended ·${D(r.s0.spend ? r.s0.rev / r.s0.spend : 0, r.p0.spend ? r.p0.rev / r.p0.spend : 0, (v) => R.xroas(v))}` : r.meta.spend ? `Meta: ${R.money0(r.meta.spend)} spent, ${R.xroas(r.meta.revenue / r.meta.spend)}` : 'No numbers'}</span><span>${r.s0.orders ? `${Math.round(r.s0.orders)} orders · ${(r.s0.orders / r.s0.days).toFixed(1)}/day${r.p0.orders && r.p0.days ? ` (${(r.p0.orders / r.p0.days).toFixed(1)} the month before)` : ''} · ${R.money(r.s0.rev / r.s0.orders)} average` : ''}</span></div>
       <div class="mp-tile"><small>Best ad</small>${r.best ? html`<b class="good">${R.xroas(r.best.roas)}</b><span>${r.best.name.slice(0, 40)}</span><span>${R.money0(r.best.spend)} spent · ${r.best.buys} buy${r.best.buys === 1 ? '' : 's'}</span>` : html`<span>Not enough spend</span>`}</div>
       <div class="mp-tile"><small>Worst ad</small>${r.worst ? html`<b class="bad">${R.xroas(r.worst.roas)}</b><span>${r.worst.name.slice(0, 40)}</span><span>${R.money0(r.worst.spend)} spent · ${r.worst.buys} buy${r.worst.buys === 1 ? '' : 's'}</span>` : html`<span>Only one ad with $50+ spend</span>`}</div>
