@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=296';
-import * as R from './rules.js?v=296';
-import { importHistory } from './importer.js?v=296';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=296';
+import { createBackend } from './data.js?v=297';
+import * as R from './rules.js?v=297';
+import { importHistory } from './importer.js?v=297';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=297';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -435,14 +435,15 @@ function adTimeline(ad, data) {
   // Testing from the files when the app has no test for it (older ads): days in a test campaign.
   // A test lasts about a week, so a run in a test campaign much longer than that was really it running for sales: shown as Main.
   const longRuns = [];
-  if (!tPer.length) for (const r of runsOf(rows.filter((x) => /test/i.test(x.campaign || '')).map((x) => x.day))) { const dd = R.daysBetween(r.from, r.to) + 1; if (dd > 12) longRuns.push(r); else tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: r.to, days: dd, note: 'from your files' + cTxt(r.from, r.to) }); }
+  if (!tPer.length) for (const r of runsOf(rows.filter((x) => /test/i.test(x.campaign || '')).map((x) => x.day))) { const dd = R.daysBetween(r.from, r.to) + 1; if (dd > 12) { const e7 = R.addDays(r.from, 6); tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: e7, days: 7, note: 'first week · from your files' + cTxt(r.from, e7) }); longRuns.push({ from: R.addDays(r.from, 7), to: r.to }); } else tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: r.to, days: dd, note: 'from your files' + cTxt(r.from, r.to) }); }
   out.push(...tPer);
   const isSale = ad.stage === 'seasonal', lbl = isSale ? 'Sale' : 'Main';
   const saved = mainStints(ad).length ? mainStints(ad) : ad.stage === 'main' && mainSinceOf(ad, data) ? [{ from: mainSinceOf(ad, data), to: null }] : [];
   const firstSaved = saved.length ? saved[0].from : null;
   // Older Main runs from the files (before the first saved date, outside any test).
-  const inLong = (d) => longRuns.some((r) => d >= r.from && d <= r.to);
-  const fileRuns = runsOf(rows.filter((x) => (!/test/i.test(x.campaign || '') || inLong(x.day)) && !inTest(x.day) && (!firstSaved || x.day < firstSaved)).map((x) => x.day));
+  // After the first week it was left on in the test campaign: its own line, not counted as Main.
+  for (const r of longRuns) { const live = (ad.stage === 'main' || ad.stage === 'testing') && last && R.daysBetween(r.to, last) <= 2; out.push({ label: 'Kept on', tone: 'mid', from: r.from, to: live ? null : r.to, days: R.daysBetween(r.from, live ? R.today() : r.to) + 1, note: 'left running in the test campaign' + (live ? '' : ', then off') }); }
+  const fileRuns = runsOf(rows.filter((x) => !/test/i.test(x.campaign || '') && !inTest(x.day) && (!firstSaved || x.day < firstSaved)).map((x) => x.day));
   fileRuns.forEach((r, i) => { const live = !saved.length && i === fileRuns.length - 1 && (ad.stage === 'main' || ad.stage === 'seasonal') && !tg.off && last && R.daysBetween(r.to, last) <= 2;
     out.push({ label: lbl, tone: 'pass', from: r.from, to: live ? null : r.to, days: R.daysBetween(r.from, live ? R.today() : r.to) + 1, note: (live ? 'running' : 'turned off') + ' · from your files' + cTxt(r.from, r.to), src: 'file' }); });
   for (const m of saved) out.push({ label: lbl, tone: 'pass', from: m.from, to: m.to, days: R.daysBetween(m.from, m.to || R.today()) + 1, note: m.to ? 'turned off' : 'running', editable: !m.to });
