@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=300';
-import * as R from './rules.js?v=300';
-import { importHistory } from './importer.js?v=300';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=300';
+import { createBackend } from './data.js?v=301';
+import * as R from './rules.js?v=301';
+import { importHistory } from './importer.js?v=301';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=301';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -2752,11 +2752,14 @@ function recordBook(data) {
   const cache = new Map(); const sp = (p) => { const k = p.a + p.b; if (!cache.has(k)) cache.set(k, span(p.a, p.b)); return cache.get(k); };
   // Profit only from numbers you entered in Goals. For each day, the newest entry that covers it (like Goals does).
   // A period counts only if every day is covered and no entry spills past the period, and the app didn't have to guess most costs.
-  const dayEnt = new Map(); for (const x of ent) for (let k = 0; k < x.days; k++) { const d = R.addDays(x.from, k), c = dayEnt.get(d); if (!c || x.created >= c.created) dayEnt.set(d, x); }
+  // Two views: newest entry per day (a whole-month entry wins, for month and year records) and shortest entry per day (the
+  // numbers you typed for each day, for day and week records). A period uses the first view that covers it exactly.
+  const dayEnt = new Map(), dayEntF = new Map(); for (const x of ent) for (let k = 0; k < x.days; k++) { const d = R.addDays(x.from, k), c = dayEnt.get(d), cf = dayEntF.get(d); if (!c || x.created >= c.created) dayEnt.set(d, x); if (!cf || x.days < cf.days || (x.days === cf.days && x.created >= cf.created)) dayEntF.set(d, x); }
   const localDay = (iso) => { const t = new Date(iso); return isNaN(t) ? null : t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
   const entered = new Map();
-  const profitOf = (p) => { let v = 0, made = ''; for (let d = p.a; d <= p.b; d = R.addDays(d, 1)) { const x = dayEnt.get(d); if (!x || x.pr.how === 'est' || x.from < p.a || x.to > p.b) return null; v += x.pr.value / x.days; if (x.created > made) made = x.created; }
+  const profitMap = (p, map) => { let v = 0, made = ''; for (let d = p.a; d <= p.b; d = R.addDays(d, 1)) { const x = map.get(d); if (!x || x.pr.how === 'est' || x.from < p.a || x.to > p.b) return null; v += x.pr.value / x.days; if (x.created > made) made = x.created; }
     entered.set(p.a + p.b, localDay(made)); return v; };
+  const profitOf = (p) => { const v = profitMap(p, dayEnt); return v != null ? v : profitMap(p, dayEntF); };
   const money = (v) => R.money0(v), x2 = (v) => R.xroas(v);
   // Before Shopify's ~60 days of orders, fall back to the Shopify numbers you entered in Goals (net sales + shipping + return
   // fees, orders, packs). A period counts if your entries cover every day of it without spilling past it.
@@ -2870,7 +2873,7 @@ function recordBook(data) {
   const pace = { week: wa <= y ? span(wa, y) : null, month: ma <= y ? span(ma, y) : null, year: yearSoFar, lastYear, wa, ma, ya };
   events.sort((a, b) => (a.end < b.end ? 1 : a.end > b.end ? -1 : 0));
   const metaIn = (a, b) => span(a, b).metaAll;
-  const profitIn = (a, b) => { for (let d = a; d <= b; d = R.addDays(d, 1)) { const x = dayEnt.get(d); if (!x || x.pr.how === 'est') return false; } return true; };
+  const profitIn = (a, b) => { for (let d = a; d <= b; d = R.addDays(d, 1)) { const x = dayEntF.get(d); if (!x || x.pr.how === 'est') return false; } return true; };
   return { events, best, y, be0, miles, pace, first, normalDaily, close, saleDay, metaIn, profitIn };
 }
 // One record book per data load and day, shared by the pop-up, Overview and the Records tab.
@@ -3158,7 +3161,7 @@ function TierWatcher({ data, setView }) {
     try {
       const st = R.storeEcon(), crew = data.products.find((p) => p.kind === 'crew') || data.products[0];
       if (!goalCE && crew) goalCE = R.econOf(crew);
-      const dm = dayMap(goalPeriods(data), st), td = R.today(), seen = tierSeen();
+      const dm = dayMap(goalPeriods(data), st, true), td = R.today(), seen = tierSeen();
       const found = [];
       for (const ym of [monthKey(R.addDays(td.slice(0, 7) + '-01', -1)), monthKey(td)]) {
         const g = stageFor(ym + '-01'), end = monthEnd(ym), dim = R.daysBetween(ym + '-01', end) + 1;
@@ -3192,6 +3195,7 @@ function TierWatcher({ data, setView }) {
 // =================== Stocks look: Goals ===================
 function StocksGoal(g) {
   const { data, products, cm, dm, months, periods, st, stage, msDone, auto, setModal, curYm, dimNow, elapsed, classicBody, crew, be, reload, say, toggleCheck, autoInfo = {} } = g;
+  const dmF = useMemo(() => dayMap(periods, st, true), [periods, st]);
   const [tab, setTab0] = useState(() => lsGet('adlab-sk-gtab', 'month'));
   const setTab = (k) => { setTab0(k); lsSet('adlab-sk-gtab', k); };
   const [tset, setTset] = useState('month');
@@ -3237,7 +3241,7 @@ function StocksGoal(g) {
   const pct = actual != null ? Math.max(0, Math.min(100, actual / hi * 100)) : 0;
   const saleSteps = planOf(data).steps.filter((x) => x.kind === 'sale' && x.start && x.end);
   const saleOfDay = (d) => saleSteps.find((x) => d >= x.start && d <= saleLastDay(x)) || null;
-  const daysArr = Array.from({ length: dimNow }, (_, i) => { const d = curYm + '-' + String(i + 1).padStart(2, '0'); const v = dm.get(d); return { d, v: v ? v.profit : null, today: d === R.today(), sale: saleOfDay(d) }; });
+  const daysArr = Array.from({ length: dimNow }, (_, i) => { const d = curYm + '-' + String(i + 1).padStart(2, '0'); const v = dmF.get(d); return { d, v: v ? v.profit : null, today: d === R.today(), sale: saleOfDay(d) }; });
   // Sale stretches in this month (for the chart band) and how much of the month's profit came during them.
   const saleBands = []; daysArr.forEach((x, i) => { if (!x.sale) return; const b = saleBands[saleBands.length - 1]; if (b && b.s === x.sale && b.i1 === i - 1) b.i1 = i; else saleBands.push({ s: x.sale, i0: i, i1: i }); });
   const saleProfit = saleBands.map((b) => ({ name: b.s.name || 'Sale', v: daysArr.slice(b.i0, b.i1 + 1).reduce((t, x) => t + (x.v || 0), 0), got: daysArr.slice(b.i0, b.i1 + 1).some((x) => x.v != null) })).filter((x) => x.got);
@@ -3290,7 +3294,7 @@ function StocksGoal(g) {
       <div class="small muted">Everything else for ${lc.mn} is exact. Product cost is still Shopify's estimate until you put in the bill and tick "final Sada bill".</div></section>` : null;
   // This week, Mon–Sun, day by day (phone and desktop both offer it).
   const wkStart = R.addDays(R.today(), -((R.parseDay(R.today()).getDay() + 6) % 7));
-  const wkDays = Array.from({ length: 7 }, (_, k) => { const d = R.addDays(wkStart, k), v = d < R.today() ? dm.get(d) : null; return { d, v: v ? v.profit : null }; });
+  const wkDays = Array.from({ length: 7 }, (_, k) => { const d = R.addDays(wkStart, k), v = d < R.today() ? dmF.get(d) : null; return { d, v: v ? v.profit : null }; });
   const wkMx = Math.max(1, ...wkDays.map((x) => Math.abs(x.v || 0)));
   if (phoneG) {
     const off = R.parseDay(curYm + '-01').getDay(), dayN = dimNow - elapsed;
@@ -4782,11 +4786,14 @@ function periodProfit(x, st, ce = goalCE) {
   return { value, how: x.profit != null ? 'tw' : 'est', before: base - (x.refunds || 0) - x.other, lines: null, est: [] };
 }
 // Spread every period evenly over its days. Where two overlap, the one you saved last wins.
-function dayMap(periods, st) {
+// Which entry a day uses. Totals: the newest entry covering it (so a whole-month entry with exact shipping and fees wins).
+// fine = true is for day-by-day views (calendar, best and worst day, records): the shortest entry covering it, so the
+// numbers you typed for that day stay, even after a whole-month entry is added on top.
+function dayMap(periods, st, fine = false) {
   const m = new Map();
   for (const x of periods) {
     const pr = periodProfit(x, st), per = { profit: pr.value / x.days, before: pr.before / x.days, rev: entrySales(x) / x.days, spend: x.spend / x.days, orders: x.orders / x.days, how: pr.how, est: pr.how === 'est' && !pr.est.length ? ['profit (from your margin)'] : pr.est, len: x.days, created: x.created, lines: pr.lines ? pr.lines.map(([k, v]) => [k, v / x.days]) : null, lineEst: pr.est || [] };
-    for (let k = 0; k < x.days; k++) { const d = R.addDays(x.from, k), cur = m.get(d); if (!cur || per.created >= cur.created) m.set(d, per); }
+    for (let k = 0; k < x.days; k++) { const d = R.addDays(x.from, k), cur = m.get(d); if (!cur || (fine ? per.len < cur.len || (per.len === cur.len && per.created >= cur.created) : per.created >= cur.created)) m.set(d, per); }
   }
   return m;
 }
