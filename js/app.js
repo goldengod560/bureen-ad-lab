@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=305';
-import * as R from './rules.js?v=305';
-import { importHistory } from './importer.js?v=305';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=305';
+import { createBackend } from './data.js?v=306';
+import * as R from './rules.js?v=306';
+import { importHistory } from './importer.js?v=306';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=306';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -5679,7 +5679,9 @@ function needCheck(data, product, plan) {
   const t = sumRows(main.flatMap((ad) => rowsForAd(ad, data.meta_days).filter((r) => r.day >= w.a && r.day <= w.end)));
   if (t.spend < 20) return null;
   const short = (a) => displayName(a).replace(/^(IMG|VID|Image|Video)\s*[|–-]\s*/i, '').replace(/^(Long|Crew|Thermal|V-?Neck|Tank)\s*[|–-]\s*/i, '').split(/\s*\|\s*/).slice(0, 2).join(' | ');
-  const gr = main.map((a) => ({ a, g: (adGrade(a, data, product) || {}).g })).filter((x) => x.g);
+  // An ad that went into Main in the last 7 days is the fix in progress: give it a week before saying the product needs new ads.
+  const fresh = main.filter((a) => (mainSinceOf(a, data) || '') >= R.addDays(R.today(), -6)), freshFrom = fresh.map((a) => mainSinceOf(a, data)).sort().pop();
+  const gr = main.filter((a) => !fresh.includes(a)).map((a) => ({ a, g: (adGrade(a, data, product) || {}).g })).filter((x) => x.g);
   const low = gr.filter((x) => 'CDF'.includes(x.g[0]));
   const bench = data.ads.filter((a) => a.product_id === product.id && a.stage === 'bench').map((a) => ({ a, g: (adGrade(a, data, product) || {}).g })).filter((x) => x.g).sort((x, y) => GRADES.indexOf(y.g) - GRADES.indexOf(x.g));
   const bb = bench[0], benchN = data.ads.filter((a) => a.product_id === product.id && a.stage === 'bench').length;
@@ -5690,7 +5692,8 @@ function needCheck(data, product, plan) {
     [!bb || GRADES.indexOf(bb.g) < GRADES.indexOf(nr.benchMin), !benchN ? 'No backup on the Bench' : `Best backup under ${nr.benchMin}`, bb ? `${short(bb.a)} · ${bb.g}` : benchN ? 'not graded yet' : 'Bench is empty'],
     [tired.length > 0, 'A Main ad is wearing out', tired.length ? tired.map(short).join(', ') : 'none flagged']];
   const hits = checks.filter((c) => c[0]).length;
-  return { checks, hits, need: hits >= nr.min, min: nr.min, t, be };
+  const wait = fresh.length ? { names: fresh.map(short), from: freshFrom, until: R.addDays(freshFrom, 7) } : null;
+  return { checks, hits, need: hits >= nr.min && !wait, wait, min: nr.min, t, be };
 }
 // One line per product: what's happening now.
 function productStatus(data, product, plan) {
@@ -5813,6 +5816,7 @@ function PlanPage(ctx) {
       <div class="row"><h2 style="margin:0">${p.name}</h2><span class="spacer"></span><span class=${'chip t-' + st.flag[1]}>${st.flag[0]}</span></div>
       ${st.live.length > 0 && html`<div class="small">${st.live.length} test${st.live.length === 1 ? '' : 's'} live: ${st.live.map((t) => { const ad = data.ads.find((a) => a.id === t.ad_id); const lv = ad && liveFor(t, ad, data); return ad ? `${displayName(ad).split(/\s*\|\s*/).slice(-3, -2)[0] || displayName(ad)} ${lv && lv.m.spend ? R.xroas(lv.m.roas) : '—'}` : ''; }).filter(Boolean).join(' · ')}</div>`}
       ${st.nc ? html`<div class="small"><b>${st.nc.hits} of ${st.nc.checks.length} checks</b> ${st.nc.need ? 'say it needs new tests' : `(needs ${st.nc.min} to flag it)`}:</div>
+        ${st.nc.wait && html`<div class="small muted">Not flagging yet: ${st.nc.wait.names.join(', ')} went into Main ${mdLabel(st.nc.wait.from)}. It gets 7 days first, so this checks again ${mdLabel(st.nc.wait.until)}.</div>`}
         <div class="plchk">${st.nc.checks.map(([ok, t, s]) => html`<div><i class=${ok ? 'on' : ''}>${ok ? '✓' : '·'}</i><span><b>${t}</b> <span class="muted">${s}</span></span></div>`)}</div>`
         : html`<div class="small muted">${R.econOf(p).opBE ? 'Nothing in Main yet, so there’s nothing to check.' : 'Set its costs in Rules first: the app can’t work out break-even without them.'}</div>`}
       ${st.now && !st.live.length && html`<div class="small">Plan: testing now, until ${mdLabel(st.now.d.b)}. No tests are live for it in the app yet.</div>`}
