@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=303';
-import * as R from './rules.js?v=303';
-import { importHistory } from './importer.js?v=303';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=303';
+import { createBackend } from './data.js?v=304';
+import * as R from './rules.js?v=304';
+import { importHistory } from './importer.js?v=304';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=304';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -2772,9 +2772,11 @@ function recordBook(data) {
   const spendOk = (p, o) => { const nd = normalDaily(p.a); return nd != null && o.spend >= 0.75 * nd * o.n; };
   // The periods
   const P = { day: [], week: [], month: [], year: [] };
-  for (const d of days) P.day.push({ a: d, b: d, label: longDate(d), end: d });
+  // Dates from another year carry the year, so Jun 9, 2025 and Jun 8 (this year) don't look like neighbours.
+  const yy = (d) => (d.slice(0, 4) !== R.today().slice(0, 4) ? ', ' + d.slice(0, 4) : '');
+  for (const d of days) P.day.push({ a: d, b: d, label: longDate(d) + yy(d), end: d });
   const mon = (d) => R.addDays(d, -((R.parseDay(d).getDay() + 6) % 7));
-  for (let a = mon(first); R.addDays(a, 6) <= y; a = R.addDays(a, 7)) { const b = R.addDays(a, 6); P.week.push({ a, b, label: `Week of ${mdLabel(a)}`, sub: `${mdLabel(a)} – ${mdLabel(b)}`, end: b }); }
+  for (let a = mon(first); R.addDays(a, 6) <= y; a = R.addDays(a, 7)) { const b = R.addDays(a, 6); P.week.push({ a, b, label: `Week of ${mdLabel(a)}${yy(a)}`, sub: `${mdLabel(a)} – ${mdLabel(b)}${yy(b)}`, end: b }); }
   for (let a = first.slice(0, 7) + '-01'; monthEnd(a.slice(0, 7)) <= y; a = R.addDays(monthEnd(a.slice(0, 7)), 1)) { const b = monthEnd(a.slice(0, 7)); P.month.push({ a, b, label: MON_LONG[+a.slice(5, 7) - 1] + (a.slice(0, 4) !== y.slice(0, 4) ? ' ' + a.slice(0, 4) : ''), end: b }); }
   // Years: a year counts from its first day with numbers (your first year is labeled "from …").
   for (let yr = +first.slice(0, 4); `${yr}-12-31` <= y; yr++) P.year.push({ a: `${yr}-01-01`, b: `${yr}-12-31`, label: String(yr), end: `${yr}-12-31` });
@@ -2875,9 +2877,9 @@ function recordBook(data) {
   }
   // Longest streak of days in a row above break-even (needs a file every day)
   { let run = 0, top = 0, topEnd = null, prev = null, n = 0, runStart = null, topStart = null; const runs = new Map();
-    for (const d of days) { const m = meta.get(d); const good = m && m.spend > 0 && m.rev / m.spend >= be0; const cont = good && prev && R.addDays(prev, 1) === d && run; run = good ? (cont ? run + 1 : 1) : 0; if (good && !cont) runStart = d; prev = d; n++; if (good) runs.set(runStart, { v: run, p: { a: runStart, b: d, label: run === 1 ? mdLabel(d) : `${mdLabel(runStart)} – ${mdLabel(d)}` } });
+    for (const d of days) { const m = meta.get(d); const good = m && m.spend > 0 && m.rev / m.spend >= be0; const cont = good && prev && R.addDays(prev, 1) === d && run; run = good ? (cont ? run + 1 : 1) : 0; if (good && !cont) runStart = d; prev = d; n++; if (good) runs.set(runStart, { v: run, p: { a: runStart, b: d, label: run === 1 ? mdLabel(d) + yy(d) : `${mdLabel(runStart)}${runStart.slice(0, 4) !== d.slice(0, 4) ? yy(runStart) || ', ' + runStart.slice(0, 4) : ''} – ${mdLabel(d)}${yy(d)}` } });
       if (run > top) { if (top > 0 && n > 14 && topStart !== runStart) ev({ key: 'd_streak|' + d, pa: d, pb: d, rk: 'd_streak', group: 'day', name: 'Longest streak above break-even', when: longDate(d), end: d, value: run + ' days', old: top + ' days', oldWhen: 'ended ' + mdLabel(topEnd), pct: null }); top = run; topEnd = d; topStart = runStart; } }
-    best.d_streak = { group: 'day', name: 'Longest streak above break-even', b: top ? { v: top, p: { label: 'through ' + mdLabel(topEnd) } } : null, n, need: 14, top, topStart, runStart, fmt: (v) => v + (v === 1 ? ' day' : ' days'), run, top3: (() => { const arr = [...runs.values()].sort((x, z) => z.v - x.v), out = []; arr.forEach((r, j) => out.push({ ...r, rank: j && r.v === arr[j - 1].v ? out[j - 1].rank : j + 1 })); return out.filter((r) => r.rank <= 3).slice(0, 5); })() }; }
+    best.d_streak = { group: 'day', name: 'Longest streak above break-even', b: top ? { v: top, p: { label: 'through ' + mdLabel(topEnd) + yy(topEnd) } } : null, n, need: 14, top, topStart, runStart, fmt: (v) => v + (v === 1 ? ' day' : ' days'), run, top3: (() => { const arr = [...runs.values()].sort((x, z) => z.v - x.v), out = []; arr.forEach((r, j) => out.push({ ...r, rank: j && r.v === arr[j - 1].v ? out[j - 1].rank : j + 1 })); return out.filter((r) => r.rank <= 3).slice(0, 5); })() }; }
   // Passed last year: the first day this year's total beats all of last year's (what the app has of it).
   const yrs = [...new Set(days.map((d) => d.slice(0, 4)))];
   for (const yr of yrs) { const prevY = String(+yr - 1); if (!yrs.includes(prevY)) continue;
