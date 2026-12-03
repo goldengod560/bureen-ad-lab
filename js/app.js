@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=304';
-import * as R from './rules.js?v=304';
-import { importHistory } from './importer.js?v=304';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=304';
+import { createBackend } from './data.js?v=305';
+import * as R from './rules.js?v=305';
+import { importHistory } from './importer.js?v=305';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=305';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -2763,7 +2763,8 @@ function recordBook(data) {
   let saleSteps = []; try { saleSteps = planOf(data).steps.filter((s) => s.kind === 'sale' && s.start); } catch (e) {}
   const saleDay = new Map(); for (const s of saleSteps) for (let d = s.start; d <= (saleLastDay(s) || s.start); d = R.addDays(d, 1)) saleDay.set(d, s);
   const saleCount = (a, b) => { let n = 0; for (let d = a; d <= b; d = R.addDays(d, 1)) if (saleDay.has(d)) n++; return n; };
-  const isSale = (g, p) => (g === 'day' ? saleDay.has(p.a) : g === 'week' ? saleCount(p.a, p.b) >= 2 : g === 'month' ? saleCount(p.a, p.b) >= 5 : false);
+  // Only days and weeks get kept apart for a sale. A month with a sale in it is still a normal month: it competes with every other month.
+  const isSale = (g, p) => (g === 'day' ? saleDay.has(p.a) : g === 'week' ? saleCount(p.a, p.b) >= 2 : false);
   const span = (a, b) => { const o = { orders: 0, sales: 0, units: 0, spend: 0, rev: 0, buys: 0, shopAll: true, metaAll: true, n: 0, metaN: 0 };
     for (let d = a; d <= b; d = R.addDays(d, 1)) { o.n++; const s = shop.get(d), m = meta.get(d); if (s) { o.orders += s.orders; o.sales += s.sales; o.units += s.units; } else o.shopAll = false; if (m) { o.spend += m.spend; o.rev += m.rev; o.buys += m.buys; o.metaN++; } else o.metaAll = false; }
     return o; };
