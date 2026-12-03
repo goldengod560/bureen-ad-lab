@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=297';
-import * as R from './rules.js?v=297';
-import { importHistory } from './importer.js?v=297';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=297';
+import { createBackend } from './data.js?v=298';
+import * as R from './rules.js?v=298';
+import { importHistory } from './importer.js?v=298';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=298';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -459,7 +459,10 @@ function AdTimeline({ ad, data, reload, say }) {
   const addRun = async () => { if (!f.from) { say('Pick at least a start date.'); return; } if (f.to && f.to < f.from) { say('The end is before the start.'); return; } await save([...(tags.pastRuns || []), { kind: f.kind, from: f.from, to: f.kind === 'Off' ? f.from : f.to || null, approx: f.approx }], 'Added to the timeline'); setAdd(false); setF({ kind: 'Main', from: '', to: '', approx: false }); };
   const fixFrom = async (v) => { if (!v) return; const st = mainStints(ad).length ? mainStints(ad) : [{ from: v, to: null }]; await be.update('ads', ad.id, { tags: { ...tags, mainSince: v, mainStints: st.map((x, i) => (i === st.length - 1 ? { ...x, from: v } : x)) } }); await reload(); say('Main start set to ' + mdLabel(v)); };
   const mo = (d) => MON_LONG[+d.slice(5, 7) - 1].slice(0, 3) + ' ' + d.slice(0, 4);
-  const when = (x) => (x.label === 'Off' ? (x.approx ? 'around ' + mo(x.from) : mdLabel(x.from)) : x.approx ? `around ${mo(x.from)}${x.to ? ' → ' + mo(x.to) : ''}` : mdLabel(x.from) + (x.to ? ' → ' + mdLabel(x.to) : x.past ? '' : ' → now'));
+  // The year shows whenever it isn't this year, and on both ends when a run crosses New Year.
+  const cy = R.today().slice(0, 4), yr = (d) => d.slice(0, 4), wy = (d) => mdLabel(d) + (yr(d) !== cy ? ', ' + yr(d) : '');
+  const range = (a, b) => (!b ? wy(a) : yr(a) === yr(b) ? `${mdLabel(a)} → ${mdLabel(b)}${yr(a) !== cy ? ', ' + yr(a) : ''}` : `${mdLabel(a)}, ${yr(a)} → ${mdLabel(b)}, ${yr(b)}`);
+  const when = (x) => (x.label === 'Off' ? (x.approx ? 'around ' + mo(x.from) : wy(x.from)) : x.approx ? `around ${mo(x.from)}${x.to ? ' → ' + mo(x.to) : ''}` : x.to ? range(x.from, x.to) : wy(x.from) + (x.past ? '' : ' → now'));
   return html`<section class="panel"><div class="row"><b>Timeline</b><span class="spacer"></span>${!add && html`<button class="link small" onClick=${() => setAdd(true)}>+ Add an earlier run</button>`}</div>
     ${tl.length ? html`<div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${when(x)}</b><span class="tiny muted">${x.label === 'Off' ? 'turned off' : x.days ? `${x.approx ? 'about ' : ''}${x.days} day${x.days === 1 ? '' : 's'}` : ''}${x.note ? (x.label === 'Off' || x.days ? ' · ' : '') + x.note : ''}${x.editable ? html` · <label class="link tiny" style="position:relative;cursor:pointer">change date<input type="date" value=${x.from} max=${R.today()} onChange=${(e) => fixFrom(e.target.value)} style="position:absolute;inset:0;opacity:0;cursor:pointer" /></label>` : ''}${x.past ? html` · <button class="link tiny" onClick=${() => save((tags.pastRuns || []).filter((_, j) => j !== x.idx), 'Removed')}>remove</button>` : ''}</span></div>`)}</div>` : html`<div class="small muted">No runs yet.</div>`}
     ${add && html`<div class="adtladd"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
