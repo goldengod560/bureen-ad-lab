@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=294';
-import * as R from './rules.js?v=294';
-import { importHistory } from './importer.js?v=294';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=294';
+import { createBackend } from './data.js?v=295';
+import * as R from './rules.js?v=295';
+import { importHistory } from './importer.js?v=295';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=295';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -441,9 +441,29 @@ function adTimeline(ad, data) {
   fileRuns.forEach((r, i) => { const live = !saved.length && i === fileRuns.length - 1 && (ad.stage === 'main' || ad.stage === 'seasonal') && !tg.off && last && R.daysBetween(r.to, last) <= 2;
     out.push({ label: lbl, tone: 'pass', from: r.from, to: live ? null : r.to, days: R.daysBetween(r.from, live ? R.today() : r.to) + 1, note: live ? 'running' : 'turned off', src: 'file' }); });
   for (const m of saved) out.push({ label: lbl, tone: 'pass', from: m.from, to: m.to, days: R.daysBetween(m.from, m.to || R.today()) + 1, note: m.to ? 'turned off' : 'running', editable: !m.to });
+  (tg.pastRuns || []).forEach((m, i) => out.push({ label: m.kind || 'Main', tone: m.kind === 'Testing' ? 'live' : m.kind === 'Off' ? 'muted' : 'pass', from: m.from, to: m.to || null, past: true, idx: i, approx: !!m.approx, days: m.to ? R.daysBetween(m.from, m.to) + 1 : null, note: m.approx ? 'rough dates, added by you' : 'added by you' }));
   const off = tg.offOn || tg.off; const lastEnd = out.reduce((m, x) => (x.to && (!m || x.to > m) ? x.to : m), null);
   if (off && !out.some((x) => x.to === off) && !out.some((x) => !x.to) && (!lastEnd || off >= lastEnd) && ['exhausted', 'seasonal', 'retired'].includes(ad.stage)) out.push({ label: 'Off', tone: 'muted', from: off, to: off, days: 1, note: tg.offReason || '' });
   return out.sort((a, b) => a.from.localeCompare(b.from));
+}
+function AdTimeline({ ad, data, reload, say }) {
+  const tags = ad.tags || {}, tl = adTimeline(ad, data);
+  const [add, setAdd] = useState(false); const [f, setF] = useState({ kind: 'Main', from: '', to: '', approx: false });
+  const save = async (runs, msg) => { await be.update('ads', ad.id, { tags: { ...tags, pastRuns: runs } }); await reload(); say(msg); };
+  const addRun = async () => { if (!f.from) { say('Pick at least a start date.'); return; } if (f.to && f.to < f.from) { say('The end is before the start.'); return; } await save([...(tags.pastRuns || []), { kind: f.kind, from: f.from, to: f.kind === 'Off' ? f.from : f.to || null, approx: f.approx }], 'Added to the timeline'); setAdd(false); setF({ kind: 'Main', from: '', to: '', approx: false }); };
+  const fixFrom = async (v) => { if (!v) return; const st = mainStints(ad).length ? mainStints(ad) : [{ from: v, to: null }]; await be.update('ads', ad.id, { tags: { ...tags, mainSince: v, mainStints: st.map((x, i) => (i === st.length - 1 ? { ...x, from: v } : x)) } }); await reload(); say('Main start set to ' + mdLabel(v)); };
+  const mo = (d) => MON_LONG[+d.slice(5, 7) - 1].slice(0, 3) + ' ' + d.slice(0, 4);
+  const when = (x) => (x.label === 'Off' ? (x.approx ? 'around ' + mo(x.from) : mdLabel(x.from)) : x.approx ? `around ${mo(x.from)}${x.to ? ' → ' + mo(x.to) : ''}` : mdLabel(x.from) + (x.to ? ' → ' + mdLabel(x.to) : x.past ? '' : ' → now'));
+  return html`<section class="panel"><div class="row"><b>Timeline</b><span class="spacer"></span>${!add && html`<button class="link small" onClick=${() => setAdd(true)}>+ Add an earlier run</button>`}</div>
+    ${tl.length ? html`<div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${when(x)}</b><span class="tiny muted">${x.label === 'Off' ? 'turned off' : x.days ? `${x.approx ? 'about ' : ''}${x.days} day${x.days === 1 ? '' : 's'}` : ''}${x.note ? (x.label === 'Off' || x.days ? ' · ' : '') + x.note : ''}${x.editable ? html` · <label class="link tiny" style="position:relative;cursor:pointer">change date<input type="date" value=${x.from} max=${R.today()} onChange=${(e) => fixFrom(e.target.value)} style="position:absolute;inset:0;opacity:0;cursor:pointer" /></label>` : ''}${x.past ? html` · <button class="link tiny" onClick=${() => save((tags.pastRuns || []).filter((_, j) => j !== x.idx), 'Removed')}>remove</button>` : ''}</span></div>`)}</div>` : html`<div class="small muted">No runs yet.</div>`}
+    ${add && html`<div class="adtladd"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <label class="f"><span>What</span><select class="inp" value=${f.kind} onChange=${(e) => setF({ ...f, kind: e.target.value })}><option>Main</option><option>Testing</option><option>Off</option></select></label>
+        <label class="f"><span>${f.kind === 'Off' ? 'Turned off' : 'From'}</span><input class="inp" type="date" max=${R.today()} value=${f.from} onInput=${(e) => setF({ ...f, from: e.target.value })} /></label>
+        ${f.kind !== 'Off' && html`<label class="f"><span>To (blank if unsure)</span><input class="inp" type="date" max=${R.today()} value=${f.to} onInput=${(e) => setF({ ...f, to: e.target.value })} /></label>`}</div>
+      <label class="chk small"><input type="checkbox" checked=${f.approx} onChange=${(e) => setF({ ...f, approx: e.target.checked })} /> I don't remember the exact days (shows as "around Jan 2026")</label>
+      <div class="row" style="gap:8px"><button class="btn sm primary" onClick=${addRun}>Add</button><button class="btn sm ghost" onClick=${() => setAdd(false)}>Cancel</button></div>
+      <div class="tiny muted">For runs from before your Ads Manager files. It's only a note on the timeline: it doesn't change any numbers.</div></div>`}
+  </section>`;
 }
 // Rows from the day it went into Main (the current stint), so Main numbers never include its test.
 const localDay = (ts) => { const d = new Date(ts); return isNaN(d) ? null : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -1237,7 +1257,7 @@ function AdDetail(ctx) {
           <button class="btn sm" onClick=${() => setModal({ type: AdForm, props: { mode: 'version', adId: ad.id } })}>New version</button>
           <span class="spacer"></span>
           ${confirmDel ? html`<span class="small">Delete for good?</span><button class="btn sm danger" onClick=${del}>Delete</button><button class="btn sm ghost" onClick=${() => setConfirmDel(false)}>Keep</button>` : html`<button class="btn sm ghost danger" onClick=${() => setConfirmDel(true)}>Delete</button>`}</div>
-        ${(() => { const tl = adTimeline(ad, data); return tl.length ? html`<div class="panel"><h2>Timeline</h2><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${x.label === 'Off' ? mdLabel(x.from) : mdLabel(x.from) + (x.to ? ' → ' + mdLabel(x.to) : ' → now')}</b><span class="tiny muted">${x.label === 'Off' ? 'turned off' : `${x.days} day${x.days === 1 ? '' : 's'}`}${x.note ? ' · ' + x.note : ''}</span></div>`)}</div></div>` : null; })()}
+        <${AdTimeline} ad=${ad} data=${data} reload=${reload} say=${say} />
         ${family.length > 0 && html`<div class="panel"><h2>Versions</h2>${family.map((f) => html`<button class="card" onClick=${() => setModal({ type: AdDetail, props: { adId: f.id } })}><${Media} path=${f.media_path} type=${f.media_type} /><span class="t"><span class="nm">${displayName(f)}</span><span class="ln">${R.stageLabel(f.stage)}</span></span></button>`)}</div>`}
       </div>
       <div class="stack">
@@ -2524,8 +2544,7 @@ function StockQuote(p) {
             <select class="inp" style="width:auto;min-height:36px" value=${ad.stage} onChange=${(e) => (e.target.value === 'testing' && !active ? setModal({ type: LaunchForm, props: { adId: ad.id } }) : e.target.value === 'main' && ad.stage !== 'main' ? setModal({ type: MainForm, props: { adId: ad.id, mode: 'start' } }) : move(e.target.value, 'Moved by hand'))}>
               ${[...R.STAGES, ...R.SHELVES].map((s) => html`<option value=${s.key}>${skName(s.key)}</option>`)}</select></label>
           <div class="tiny muted" style="text-align:center">Logs it here. You change it in Meta.</div></section>
-        ${(() => { const tl = adTimeline(ad, data); const fixFrom = async (v) => { if (!v) return; const st = mainStints(ad).length ? mainStints(ad) : [{ from: v, to: null }]; const nt = { ...tags, mainSince: v, mainStints: st.map((x, i) => (i === st.length - 1 ? { ...x, from: v } : x)) }; await be.update('ads', ad.id, { tags: nt }); await reload(); say('Main start set to ' + mdLabel(v)); };
-          return tl.length ? html`<section class="panel"><b>Timeline</b><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${x.label === 'Off' ? mdLabel(x.from) : mdLabel(x.from) + (x.to ? ' → ' + mdLabel(x.to) : ' → now')}</b><span class="tiny muted">${x.label === 'Off' ? 'turned off' : `${x.days} day${x.days === 1 ? '' : 's'}`}${x.note ? ' · ' + x.note : ''}${x.editable ? html` · <label class="link tiny" style="position:relative;cursor:pointer">change date<input type="date" value=${x.from} max=${R.today()} onChange=${(e) => fixFrom(e.target.value)} style="position:absolute;inset:0;opacity:0;cursor:pointer" /></label>` : ''}</span></div>`)}</div></section>` : null; })()}
+        <${AdTimeline} ad=${ad} data=${data} reload=${reload} say=${say} />
         <section class=${'panel' + (alertHit ? ' skalert' : '')}><div class="row"><b>🔔 Price alert</b><span class="spacer"></span>${alertHit && html`<span class="sig sig-sell">TRIGGERED</span>`}</div>
           <div class="row small" style="gap:6px">Tell me if 7-day ROAS drops below <input class="inp" style="width:70px;min-height:32px" inputmode="decimal" placeholder=${be0.toFixed(2)} value=${al} onInput=${(e) => setAl(e.target.value)} />x <button class="btn sm" onClick=${saveAlert}>Save</button></div>
           <div class="tiny muted">Shows on the Overview under News when it happens.</div></section>
