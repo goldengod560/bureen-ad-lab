@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=293';
-import * as R from './rules.js?v=293';
-import { importHistory } from './importer.js?v=293';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=293';
+import { createBackend } from './data.js?v=294';
+import * as R from './rules.js?v=294';
+import { importHistory } from './importer.js?v=294';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=294';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -419,16 +419,30 @@ function leaveMain(tags, date, since) {
   if (!st.length) return since ? { ...tags, mainStints: [{ from: since, to: date }] } : tags;
   return { ...tags, mainStints: st.map((x, i) => (i === st.length - 1 && !x.to ? { ...x, to: date } : x)) };
 }
-// Testing and Main periods for the ad detail: test start → the day it ended or was stopped, then each Main stint.
+// Testing and Main periods for the ad detail: test start → the day it ended or was stopped, then every Main run.
+// Main runs come from the dates saved when you moved it (newer ads) and, for older ads, from your Ads Manager files:
+// days it spent outside a test campaign, split into a new run whenever it went 4+ days without spend.
 function adTimeline(ad, data) {
-  const out = [];
-  for (const t of data.tests.filter((x) => x.ad_id === ad.id && x.stage === 1 && x.start_date && !isDupTest(x)).sort((a, b) => a.start_date.localeCompare(b.start_date))) {
-    const c = t.conditions || {}, stop = c.stoppedOn || null, end = stop || (t.status === 'active' && R.today() <= testEnd(t, data) ? null : testEnd(t, data));
-    out.push({ label: 'Testing', tone: 'live', from: t.start_date, to: end, days: R.daysBetween(t.start_date, end || R.today()) + 1, note: stop ? 'stopped early' : t.result ? (R.RESULTS[t.result] || {}).label || t.result : t.status === 'active' ? 'running' : '' });
-  }
-  const stints = mainStints(ad).length ? mainStints(ad) : ad.stage === 'main' && mainSinceOf(ad, data) ? [{ from: mainSinceOf(ad, data), to: null }] : [];
-  for (const m of stints) out.push({ label: 'Main', tone: 'pass', from: m.from, to: m.to, days: R.daysBetween(m.from, m.to || R.today()) + 1, note: m.to ? 'turned off' : 'running' });
-  const off = (ad.tags || {}).offOn; if (off && !mainStints(ad).some((m) => m.to === off) && ad.stage === 'exhausted') out.push({ label: 'Off', tone: 'muted', from: off, to: off, days: 1, note: (ad.tags || {}).offReason || '' });
+  const out = [], tg = ad.tags || {}, last = lastMetaDay(data);
+  const tests = data.tests.filter((x) => x.ad_id === ad.id && x.stage === 1 && x.start_date && !isDupTest(x)).sort((a, b) => a.start_date.localeCompare(b.start_date));
+  const tPer = tests.map((t) => { const c = t.conditions || {}, stop = c.stoppedOn || null, end = stop || (t.status === 'active' && R.today() <= testEnd(t, data) ? null : testEnd(t, data));
+    return { label: 'Testing', tone: 'live', from: t.start_date, to: end, days: R.daysBetween(t.start_date, end || R.today()) + 1, note: stop ? 'stopped early' : t.result ? (R.RESULTS[t.result] || {}).label || t.result : t.status === 'active' ? (end ? 'finished · needs a result' : 'running') : '' }; });
+  const rows = rowsForAd(ad, data.meta_days).filter((r) => (r.spend || 0) > 0);
+  const inTest = (d) => tPer.some((x) => d >= x.from && d <= (x.to || R.today()));
+  const runsOf = (days) => { const u = [...new Set(days)].sort(), res = []; for (const d of u) { const r = res[res.length - 1]; if (r && R.daysBetween(r.to, d) <= 4) r.to = d; else res.push({ from: d, to: d }); } return res; };
+  // Testing from the files when the app has no test for it (older ads): days in a test campaign.
+  if (!tPer.length) for (const r of runsOf(rows.filter((x) => /test/i.test(x.campaign || '')).map((x) => x.day))) tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: r.to, days: R.daysBetween(r.from, r.to) + 1, note: 'from your files' });
+  out.push(...tPer);
+  const isSale = ad.stage === 'seasonal', lbl = isSale ? 'Sale' : 'Main';
+  const saved = mainStints(ad).length ? mainStints(ad) : ad.stage === 'main' && mainSinceOf(ad, data) ? [{ from: mainSinceOf(ad, data), to: null }] : [];
+  const firstSaved = saved.length ? saved[0].from : null;
+  // Older Main runs from the files (before the first saved date, outside any test).
+  const fileRuns = runsOf(rows.filter((x) => !/test/i.test(x.campaign || '') && !inTest(x.day) && (!firstSaved || x.day < firstSaved)).map((x) => x.day));
+  fileRuns.forEach((r, i) => { const live = !saved.length && i === fileRuns.length - 1 && (ad.stage === 'main' || ad.stage === 'seasonal') && !tg.off && last && R.daysBetween(r.to, last) <= 2;
+    out.push({ label: lbl, tone: 'pass', from: r.from, to: live ? null : r.to, days: R.daysBetween(r.from, live ? R.today() : r.to) + 1, note: live ? 'running' : 'turned off', src: 'file' }); });
+  for (const m of saved) out.push({ label: lbl, tone: 'pass', from: m.from, to: m.to, days: R.daysBetween(m.from, m.to || R.today()) + 1, note: m.to ? 'turned off' : 'running', editable: !m.to });
+  const off = tg.offOn || tg.off; const lastEnd = out.reduce((m, x) => (x.to && (!m || x.to > m) ? x.to : m), null);
+  if (off && !out.some((x) => x.to === off) && !out.some((x) => !x.to) && (!lastEnd || off >= lastEnd) && ['exhausted', 'seasonal', 'retired'].includes(ad.stage)) out.push({ label: 'Off', tone: 'muted', from: off, to: off, days: 1, note: tg.offReason || '' });
   return out.sort((a, b) => a.from.localeCompare(b.from));
 }
 // Rows from the day it went into Main (the current stint), so Main numbers never include its test.
@@ -1223,7 +1237,7 @@ function AdDetail(ctx) {
           <button class="btn sm" onClick=${() => setModal({ type: AdForm, props: { mode: 'version', adId: ad.id } })}>New version</button>
           <span class="spacer"></span>
           ${confirmDel ? html`<span class="small">Delete for good?</span><button class="btn sm danger" onClick=${del}>Delete</button><button class="btn sm ghost" onClick=${() => setConfirmDel(false)}>Keep</button>` : html`<button class="btn sm ghost danger" onClick=${() => setConfirmDel(true)}>Delete</button>`}</div>
-        ${(() => { const tl = adTimeline(ad, data); return tl.length ? html`<div class="panel"><h2>Timeline</h2><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${mdLabel(x.from)}${x.to ? ' → ' + mdLabel(x.to) : ' → now'}</b><span class="tiny muted">${x.days} day${x.days === 1 ? '' : 's'}${x.note ? ' · ' + x.note : ''}</span></div>`)}</div></div>` : null; })()}
+        ${(() => { const tl = adTimeline(ad, data); return tl.length ? html`<div class="panel"><h2>Timeline</h2><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${x.label === 'Off' ? mdLabel(x.from) : mdLabel(x.from) + (x.to ? ' → ' + mdLabel(x.to) : ' → now')}</b><span class="tiny muted">${x.label === 'Off' ? 'turned off' : `${x.days} day${x.days === 1 ? '' : 's'}`}${x.note ? ' · ' + x.note : ''}</span></div>`)}</div></div>` : null; })()}
         ${family.length > 0 && html`<div class="panel"><h2>Versions</h2>${family.map((f) => html`<button class="card" onClick=${() => setModal({ type: AdDetail, props: { adId: f.id } })}><${Media} path=${f.media_path} type=${f.media_type} /><span class="t"><span class="nm">${displayName(f)}</span><span class="ln">${R.stageLabel(f.stage)}</span></span></button>`)}</div>`}
       </div>
       <div class="stack">
@@ -2511,7 +2525,7 @@ function StockQuote(p) {
               ${[...R.STAGES, ...R.SHELVES].map((s) => html`<option value=${s.key}>${skName(s.key)}</option>`)}</select></label>
           <div class="tiny muted" style="text-align:center">Logs it here. You change it in Meta.</div></section>
         ${(() => { const tl = adTimeline(ad, data); const fixFrom = async (v) => { if (!v) return; const st = mainStints(ad).length ? mainStints(ad) : [{ from: v, to: null }]; const nt = { ...tags, mainSince: v, mainStints: st.map((x, i) => (i === st.length - 1 ? { ...x, from: v } : x)) }; await be.update('ads', ad.id, { tags: nt }); await reload(); say('Main start set to ' + mdLabel(v)); };
-          return tl.length ? html`<section class="panel"><b>Timeline</b><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${mdLabel(x.from)}${x.to ? ' → ' + mdLabel(x.to) : ' → now'}</b><span class="tiny muted">${x.days} day${x.days === 1 ? '' : 's'}${x.note ? ' · ' + x.note : ''}${x.label === 'Main' && !x.to ? html` · <label class="link tiny" style="position:relative;cursor:pointer">change date<input type="date" value=${x.from} max=${R.today()} onChange=${(e) => fixFrom(e.target.value)} style="position:absolute;inset:0;opacity:0;cursor:pointer" /></label>` : ''}</span></div>`)}</div></section>` : null; })()}
+          return tl.length ? html`<section class="panel"><b>Timeline</b><div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${x.label === 'Off' ? mdLabel(x.from) : mdLabel(x.from) + (x.to ? ' → ' + mdLabel(x.to) : ' → now')}</b><span class="tiny muted">${x.label === 'Off' ? 'turned off' : `${x.days} day${x.days === 1 ? '' : 's'}`}${x.note ? ' · ' + x.note : ''}${x.editable ? html` · <label class="link tiny" style="position:relative;cursor:pointer">change date<input type="date" value=${x.from} max=${R.today()} onChange=${(e) => fixFrom(e.target.value)} style="position:absolute;inset:0;opacity:0;cursor:pointer" /></label>` : ''}</span></div>`)}</div></section>` : null; })()}
         <section class=${'panel' + (alertHit ? ' skalert' : '')}><div class="row"><b>🔔 Price alert</b><span class="spacer"></span>${alertHit && html`<span class="sig sig-sell">TRIGGERED</span>`}</div>
           <div class="row small" style="gap:6px">Tell me if 7-day ROAS drops below <input class="inp" style="width:70px;min-height:32px" inputmode="decimal" placeholder=${be0.toFixed(2)} value=${al} onInput=${(e) => setAl(e.target.value)} />x <button class="btn sm" onClick=${saveAlert}>Save</button></div>
           <div class="tiny muted">Shows on the Overview under News when it happens.</div></section>
