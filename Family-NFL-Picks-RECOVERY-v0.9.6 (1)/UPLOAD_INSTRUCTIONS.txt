@@ -1,0 +1,39 @@
+Family NFL Picks v0.9.5 — Supabase Login Fetch Fix
+
+WHAT WAS WRONG
+The site uses a modern Supabase publishable key beginning with:
+  sb_publishable_...
+
+api.mjs was sending that key in BOTH:
+  apikey: <publishable key>
+and
+  Authorization: Bearer <publishable key>
+
+A publishable key is not a JWT and should not be used as a Bearer token.
+The browser request could therefore fail before login completed.
+
+WHAT v0.9.5 CHANGES
+- Keeps the publishable key in the correct `apikey` header.
+- Removes the incorrect Authorization: Bearer header.
+- Bumps all browser/service-worker cache versions from 0940 to 0950.
+- Changes the visible app version to v0.9.5.
+- Keeps all v0.9.4 late-pick/self-override/spoiler fixes.
+
+NO SUPABASE SQL
+No SQL needs to be run for v0.9.5.
+
+NO RESET
+No picks, scores, standings, history, PINs, games, or overrides are reset.
+
+UPLOAD
+1. Extract this ZIP.
+2. In the GitHub repository ROOT, use Add file > Upload files.
+3. Upload the INDIVIDUAL files from inside the extracted folder.
+4. Replace the existing root files.
+5. Commit the upload.
+6. Reopen/refresh the site. The header should show v0.9.5.
+
+If the phone still shows an older version after GitHub Pages deploys:
+- fully close the browser tab
+- reopen the site
+- refresh once
