@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=299';
-import * as R from './rules.js?v=299';
-import { importHistory } from './importer.js?v=299';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=299';
+import { createBackend } from './data.js?v=300';
+import * as R from './rules.js?v=300';
+import { importHistory } from './importer.js?v=300';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=300';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -2878,9 +2878,8 @@ const RB_CACHE = new WeakMap();
 function recordBookOf(data) { const t = R.today(), c = RB_CACHE.get(data); if (c && c.t === t) return c.b; const b0 = recordBook(data); RB_CACHE.set(data, { t, b: b0 }); return b0; }
 // Record pop-ups. Any record you haven't seen from the last 8 days pops up the next time you open the app, so a Saturday
 // record still shows on Monday if you skipped Sunday. Each record shows once on each device.
-// Shopify records (orders, sales, average order, milestones) show as soon as they're in. Meta and profit records (ROAS, cost per order,
-// streak, profit) wait until that period has both your Ads Manager file and your profit entered, so they come together;
-// if only the Meta file is in after 3 days, they show anyway.
+// Shopify records (orders, sales, average order, milestones) show as soon as they're in. Meta records (purchases, ROAS, cost per order,
+// streak, MER) show once that period's Ads Manager file is in; profit records once the profit is entered (or after 3 days either way).
 const recWave2 = (rk) => /^(d_streak|d_buys|w_roas|w_cpo|m_roas|m_margin|y_roas|y_cpo)$|_profit$|_mer$/.test(rk || '');
 const REC_SEEN = 'adlab-rec-seen3';
 function recSeen() { try { const v = JSON.parse(localStorage.getItem(REC_SEEN) || 'null'); return Array.isArray(v) ? v : null; } catch (e) { return null; } }
@@ -2892,7 +2891,10 @@ function recDue(book) {
     seen = [...recent.filter((e) => e.end < y).map((e) => e.key), ...(d1.keys || []), ...d2];
     try { localStorage.setItem(REC_SEEN, JSON.stringify(seen)); } catch (e) {}
   }
-  const ready = (e) => { if (!recWave2(e.rk)) return true; const a = e.pa || e.end, b = e.pb || e.end; return (book.metaIn(a, b) && book.profitIn(a, b)) || today >= R.addDays(e.end, 3); };
+  // Each record pops up as soon as the numbers it's made of are in: Meta records (purchases, ROAS, streak, MER, cost per order)
+  // when the Ads Manager file covers that period, profit and margin records when the profit is entered.
+  const needsProfit = (rk) => /_profit$|^m_margin$/.test(rk || '');
+  const ready = (e) => { if (!recWave2(e.rk)) return true; const a = e.pa || e.end, b = e.pb || e.end; return (needsProfit(e.rk) ? book.profitIn(a, b) : book.metaIn(a, b)) || today >= R.addDays(e.end, 3); };
   return recent.filter((e) => !seen.includes(e.key) && ready(e)).sort((x, z) => (x.end < z.end ? -1 : x.end > z.end ? 1 : 0));
 }
 function RecordWatcher({ data, setView }) {
