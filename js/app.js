@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=301';
-import * as R from './rules.js?v=301';
-import { importHistory } from './importer.js?v=301';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=301';
+import { createBackend } from './data.js?v=302';
+import * as R from './rules.js?v=302';
+import { importHistory } from './importer.js?v=302';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=302';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -1896,7 +1896,7 @@ function spendAlarms(data) {
   return out;
 }
 function Today(ctx) {
-  const { data, products, setModal, setPid, setView } = ctx;
+  const { data, products, setModal, setPid, setView, reload, say } = ctx;
   const items = [];
   for (const t of data.tests.filter((x) => x.status === 'active')) {
     const ad = data.ads.find((a) => a.id === t.ad_id); const p = products.find((x) => x.id === t.product_id); if (!ad || !p) continue;
@@ -1915,6 +1915,9 @@ function Today(ctx) {
     const whole = goalPeriods(data).find((x) => x.revType === 'net' && x.exact == null && x.from <= a && x.to >= b && x.from >= R.addDays(a, -31));
     if (!whole) items.push({ kind: 'todo', tone: 'blue', title: `Add ${mn}'s numbers for the whole month`, sub: `${mn} is over. Put in its full-month numbers from Shopify (Analytics → Reports → Finance summary, ${mdLabel(a)} to ${mdLabel(b)}) so shipping, fees and returns are exact. Product cost stays an estimate until you pay the Sada bill.`, tag: 'NUMBERS', go: () => setModal({ type: PeriodForm, props: { from: a, to: b } }) });
     else if (!whole.costFinal) items.push({ kind: 'todo', tone: 'amber', title: `${mn}: put in the final Sada bill when you pay it`, sub: `${mn}'s profit still uses Shopify's estimated product cost. When you pay Sada for ${mn}, open that entry, put the bill in Product cost and tick "final Sada bill".`, tag: 'SADA', go: () => setModal({ type: PeriodForm, props: { id: whole.id } }) }); }
+  for (const g of rebuildGaps(data)) { const nm = g.M.from.slice(5, 7) === g.M.to.slice(5, 7) || g.days.length >= 28 ? MON_LONG[+g.M.from.slice(5, 7) - 1] : `${mdLabel(g.M.from)} to ${mdLabel(g.M.to)}`;
+    items.unshift({ kind: 'todo', tone: 'red', title: `Rebuild ${nm}'s days`, sub: `${g.missing.length} days in ${nm} only have the whole-month entry, so day records, the calendar and best/worst day can't see them. Tap to rebuild each day from Shopify's daily orders and Meta's spend, with the month's costs shared out. The month total doesn't change.`, tag: 'FIX',
+      go: async () => { if (!confirm(`Rebuild ${g.missing.length} days in ${nm} from Shopify and Meta? The month total stays the same.`)) return; const n = await rebuildDays(data, g); await reload(); say(`Rebuilt ${n} days`); } }); }
   for (const t of data.tests.filter((x) => x.stage === 1 && x.status === 'complete')) {
     const ad = data.ads.find((a) => a.id === t.ad_id); if (!ad) continue;
     const rr = runsFor(t, ad, data), lc = lateChange(t, rr, ad);
@@ -1957,7 +1960,7 @@ function Today(ctx) {
   const [headsOpen, setHeadsOpen] = useState(() => lsGet('adlab-ov-heads', '0') === '1');
   const [weekOpen, setWeekOpen] = useState(() => lsGet('adlab-ov-week', '0') === '1');
   const flip = (k, v, set) => { set(v); lsSet(k, v ? '1' : '0'); };
-  const VERB = { BUDGET: 'Set budget', NUMBERS: 'Add numbers', SADA: 'Update', DECIDE: 'Open ad', RESULTS: 'Add results', FINALIZE: 'Finalize', DAILY: 'Add file', RECORD: 'Record', REVIEW: 'Review', ACT: 'Open', SPEND: 'Check' };
+  const VERB = { FIX: 'Rebuild', BUDGET: 'Set budget', NUMBERS: 'Add numbers', SADA: 'Update', DECIDE: 'Open ad', RESULTS: 'Add results', FINALIZE: 'Finalize', DAILY: 'Add file', RECORD: 'Record', REVIEW: 'Review', ACT: 'Open', SPEND: 'Check' };
   const row = (list, btn) => html`<div class="list">${list.map((it) => html`<button class="li ovli" onClick=${it.go}><span class=${'bar ' + it.tone}></span>${it.ad && html`<${Media} path=${it.ad.media_path} type=${it.ad.media_type} poster=${it.ad.tags && it.ad.tags.poster} cls="sm" />`}<span class="grow"><b>${it.title}</b><br/><span class="small muted">${it.sub}</span></span>${btn ? html`<span class="btn sm">${VERB[it.tag] || 'Open'}</span>` : html`<span class="mono tiny" style="color:var(--accent2)">${it.tag}</span>`}</button>`)}</div>`;
   // ---- numbers: the last full day with Shopify + Meta (normally yesterday) ----
   const crewP = products.find((p) => p.kind === 'crew') || products[0];
@@ -2662,6 +2665,34 @@ function TrophyCard({ x: [t, name, a, b] }) {
     ${got ? html`<div class="tiny pos">✓ won</div>` : html`<div class="skbar"><i style=${`width:${pct.toFixed(0)}%;background:${TIER[t][2]}`}></i></div><div class="tiny muted">${/\$/.test(name) ? `${R.money0(a)} of ${R.money0(b)}` : `${a} of ${b}`}</div>`}</div></div>`;
 }
 
+// Days covered only by a long entry (an older save removed the daily ones): rebuild each day from Shopify's daily orders and
+// sales and Meta's daily spend, with the long entry's costs shared out (product cost and fees by sales, labels and packaging
+// by orders, apps and other costs by day). The days add up to the long entry, and the long entry still sets the totals.
+function rebuildGaps(data) {
+  const per = goalPeriods(data), out = [];
+  for (const M of per.filter((x) => x.days >= 20 && x.revType === 'net' && x.exact == null)) {
+    const days = []; for (let d = M.from; d <= M.to; d = R.addDays(d, 1)) days.push(d);
+    const short = new Set(); per.filter((x) => x.id !== M.id && x.days < M.days).forEach((x) => { for (let d = x.from; d <= x.to; d = R.addDays(d, 1)) short.add(d); });
+    const shop = new Map(data.shop_days.map((r) => [String(r.day).slice(0, 10), r])), have = days.filter((d) => shop.has(d));
+    const missing = have.filter((d) => !short.has(d));
+    if (have.length < days.length * 0.8 || missing.length < days.length * 0.5) continue;
+    out.push({ M, days, missing, shop });
+  }
+  return out;
+}
+async function rebuildDays(data, g) {
+  const { M, days, missing, shop } = g, sales = (r) => Math.max(0, (+r.gross || 0) - (+r.tax || 0) - (+r.refunds || 0));
+  const totS = days.reduce((t, d) => t + (shop.has(d) ? sales(shop.get(d)) : 0), 0) || 1, totO = days.reduce((t, d) => t + (shop.has(d) ? +shop.get(d).orders || 0 : 0), 0) || 1;
+  const sh = (v, w) => (v == null ? null : Math.round(v * w * 100) / 100);
+  for (const d of missing) {
+    const r = shop.get(d), wS = sales(r) / totS, wO = (+r.orders || 0) / totO, wD = 1 / days.length;
+    const spend = Math.round(sumRows(data.meta_days.filter((x) => x.day === d)).spend * 100) / 100;
+    const text = JSON.stringify({ from: d, rev: sh(M.rev, wS) || 0, revType: 'net', spend: spend || sh(M.spend, wS) || 0, orders: +r.orders || 0, profit: null, refunds: sh(M.refunds, wS) || 0, other: sh(M.other, wD) || 0, exact: null,
+      shipIn: sh(M.shipIn, wS), retFees: sh(M.retFees, wS), cogs: M.cogs != null ? sh(M.cogs, wS) : null, packs: M.packs != null ? Math.round(M.packs * wO) : null, labels: sh(M.labels, wO), packaging: sh(M.packaging, wO), fees: sh(M.fees, wS), fixedCost: sh(M.fixedCost, wD), costFinal: M.costFinal, rebuilt: true });
+    await be.insert('learnings', { kind: 'period', day: d, text, source: 'Shopify' });
+  }
+  return missing.length;
+}
 // Month close: is last month in as one whole-month entry, and is its Sada bill final?
 function monthClose(data, ym) {
   const a = ym + '-01', b = monthEnd(ym);
@@ -2754,7 +2785,7 @@ function recordBook(data) {
   // A period counts only if every day is covered and no entry spills past the period, and the app didn't have to guess most costs.
   // Two views: newest entry per day (a whole-month entry wins, for month and year records) and shortest entry per day (the
   // numbers you typed for each day, for day and week records). A period uses the first view that covers it exactly.
-  const dayEnt = new Map(), dayEntF = new Map(); for (const x of ent) for (let k = 0; k < x.days; k++) { const d = R.addDays(x.from, k), c = dayEnt.get(d), cf = dayEntF.get(d); if (!c || x.created >= c.created) dayEnt.set(d, x); if (!cf || x.days < cf.days || (x.days === cf.days && x.created >= cf.created)) dayEntF.set(d, x); }
+  const dayEnt = new Map(), dayEntF = new Map(); for (const x of ent) for (let k = 0; k < x.days; k++) { const d = R.addDays(x.from, k), c = dayEnt.get(d), cf = dayEntF.get(d); if (!c || x.days > c.days || (x.days === c.days && x.created >= c.created)) dayEnt.set(d, x); if (!cf || x.days < cf.days || (x.days === cf.days && x.created >= cf.created)) dayEntF.set(d, x); }
   const localDay = (iso) => { const t = new Date(iso); return isNaN(t) ? null : t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
   const entered = new Map();
   const profitMap = (p, map) => { let v = 0, made = ''; for (let d = p.a; d <= p.b; d = R.addDays(d, 1)) { const x = map.get(d); if (!x || x.pr.how === 'est' || x.from < p.a || x.to > p.b) return null; v += x.pr.value / x.days; if (x.created > made) made = x.created; }
@@ -4786,14 +4817,14 @@ function periodProfit(x, st, ce = goalCE) {
   return { value, how: x.profit != null ? 'tw' : 'est', before: base - (x.refunds || 0) - x.other, lines: null, est: [] };
 }
 // Spread every period evenly over its days. Where two overlap, the one you saved last wins.
-// Which entry a day uses. Totals: the newest entry covering it (so a whole-month entry with exact shipping and fees wins).
+// Which entry a day uses. Totals: the longest entry covering it (so a whole-month entry with exact shipping and fees wins), newest if equal.
 // fine = true is for day-by-day views (calendar, best and worst day, records): the shortest entry covering it, so the
 // numbers you typed for that day stay, even after a whole-month entry is added on top.
 function dayMap(periods, st, fine = false) {
   const m = new Map();
   for (const x of periods) {
     const pr = periodProfit(x, st), per = { profit: pr.value / x.days, before: pr.before / x.days, rev: entrySales(x) / x.days, spend: x.spend / x.days, orders: x.orders / x.days, how: pr.how, est: pr.how === 'est' && !pr.est.length ? ['profit (from your margin)'] : pr.est, len: x.days, created: x.created, lines: pr.lines ? pr.lines.map(([k, v]) => [k, v / x.days]) : null, lineEst: pr.est || [] };
-    for (let k = 0; k < x.days; k++) { const d = R.addDays(x.from, k), cur = m.get(d); if (!cur || (fine ? per.len < cur.len || (per.len === cur.len && per.created >= cur.created) : per.created >= cur.created)) m.set(d, per); }
+    for (let k = 0; k < x.days; k++) { const d = R.addDays(x.from, k), cur = m.get(d); if (!cur || (fine ? per.len < cur.len || (per.len === cur.len && per.created >= cur.created) : per.len > cur.len || (per.len === cur.len && per.created >= cur.created))) m.set(d, per); }
   }
   return m;
 }
@@ -5122,7 +5153,9 @@ function ReportCard({ data, dm, months, before }) {
 function entrySales(x) { return x.revType === 'net' ? (x.rev || 0) + (x.shipIn || 0) + (x.retFees || 0) : x.rev || 0; }
 function costRows(periods, st) {
   const groups = new Map(), dmAll = dayMap(periods, st);
-  for (const x of periods.filter((p) => p.revType === 'net' && p.orders > 0 && p.exact == null)) {
+  // Entries inside a longer one (daily numbers under a whole-month entry) are left out, so nothing is counted twice.
+  const inLonger = (x) => periods.some((y) => y !== x && y.days > x.days && y.from <= x.from && y.to >= x.to);
+  for (const x of periods.filter((p) => p.revType === 'net' && p.orders > 0 && p.exact == null && !inLonger(p))) {
     const same = monthKey(x.from) === monthKey(x.to), key = same ? monthKey(x.from) : `${x.from}..${x.to}`;
     const g = groups.get(key) || { key, month: same, from: x.from, to: x.to, days: 0, rev: 0, net: 0, orders: 0, shipLab: 0, shipOrd: 0, fees: 0, feeSales: 0, feeOrd: 0 };
     g.from = x.from < g.from ? x.from : g.from; g.to = x.to > g.to ? x.to : g.to; g.days += x.days; g.rev += entrySales(x); g.net += x.rev; g.orders += x.orders;
@@ -5195,7 +5228,9 @@ function PeriodForm(ctx) {
   const packPer = R.num(R.storeEcon().pack) || 0.6, packAuto = R.num(f.orders) ? Math.round(R.num(f.orders) * packPer * 100) / 100 : null;
   const optPack = () => (String(f.packaging || '').trim() === '' ? packAuto : R.num(f.packaging));
   const overlap = goalPeriods(data).filter((x) => x.id !== id && x.from <= f.to && x.to >= f.from);
-  const inside = overlap.filter((x) => x.from >= f.from && x.to <= f.to), partial = overlap.filter((x) => !inside.includes(x));
+  // Only an entry for exactly the same dates gets replaced. Shorter entries inside (your daily numbers) are kept: day views use them,
+  // totals use the longer entry.
+  const inside = overlap.filter((x) => x.from === f.from && x.to === f.to), partial = overlap.filter((x) => !inside.includes(x) && !(x.from >= f.from && x.to <= f.to));
   const save = async () => {
     if (!days) { say('Pick the dates.'); return; }
     if (!R.num(f.rev) && R.num(f.exact) == null) { say('Add revenue (or the exact profit).'); return; }
@@ -5214,7 +5249,8 @@ function PeriodForm(ctx) {
       <${Field} label="From"><input type="date" value=${f.from} onInput=${(e) => setF({ ...f, from: e.target.value, preset: 'custom' })} /><//>
       <${Field} label="To"><input type="date" value=${f.to} onInput=${(e) => setF({ ...f, to: e.target.value, preset: 'custom' })} /><//>
       ${inside.length > 0 && html`<div class="status warn small full">Saving replaces what you added for ${inside.map((x) => `${R.shortDate(x.from)} to ${R.shortDate(x.to)}`).join(', ')}, since these dates cover ${inside.length === 1 ? 'it' : 'them'}.</div>`}
-      ${partial.length > 0 && html`<div class="status live small full">Partly overlaps ${partial.map((x) => `${R.shortDate(x.from)} to ${R.shortDate(x.to)}`).join(', ')}. On the days they share, these new numbers count.</div>`}
+      ${partial.length > 0 && html`<div class="status live small full">Partly overlaps ${partial.map((x) => `${R.shortDate(x.from)} to ${R.shortDate(x.to)}`).join(', ')}. On the days they share, totals use the longer entry and day views use the shorter one.</div>`}
+      ${overlap.some((x) => x.from >= f.from && x.to <= f.to && !(x.from === f.from && x.to === f.to)) && html`<div class="status live small full">Your shorter entries inside these dates (like daily numbers) are kept: day views and day records keep using them, and totals use this one.</div>`}
       <${Field} full label="Where are the numbers from?"><select value=${f.revType} onChange=${set('revType')}><option value="net">Shopify (exact: Analytics → Reports → Finance summary)</option><option value="tw">Triple Whale (quick, ignores returns)</option></select><//>
       ${f.revType === 'net' ? html`
         <div class="fsec full">Sales · Shopify → Analytics → Reports → Finance summary</div>
@@ -5316,7 +5352,7 @@ function PastMonthsForm(ctx) {
     try {
       for (const ym of todo) {
         const r = rows[ym], from = ym + '-01', to = monthEnd(ym), days = R.daysBetween(from, to) + 1, opt = (k) => (r[k] === '' ? null : R.num(r[k]));
-        for (const x of periods.filter((x) => x.from >= from && x.to <= to)) await be_.remove('learnings', x.id);
+        for (const x of periods.filter((x) => x.from === from && x.to === to)) await be_.remove('learnings', x.id); // daily entries inside stay
         const text = JSON.stringify({ from, rev: R.num(r.rev) || 0, revType: 'net', spend: R.num(r.spend) || 0, orders: R.num(r.orders) || 0, other: 0, exact: null, shipIn: opt('shipIn'), retFees: opt('retFees'), cogs: opt('cogs'), labels: opt('labels'), fees: opt('fees'), fixedCost: Math.round(appsFor(days) * 100) / 100, costFinal: true, past: true });
         await be_.insert('learnings', { kind: 'period', day: to, text, source: 'Shopify' });
       }
