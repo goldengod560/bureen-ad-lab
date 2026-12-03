@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=298';
-import * as R from './rules.js?v=298';
-import { importHistory } from './importer.js?v=298';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=298';
+import { createBackend } from './data.js?v=299';
+import * as R from './rules.js?v=299';
+import { importHistory } from './importer.js?v=299';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=299';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -435,7 +435,9 @@ function adTimeline(ad, data) {
   // Testing from the files when the app has no test for it (older ads): days in a test campaign.
   // A test lasts about a week, so a run in a test campaign much longer than that was really it running for sales: shown as Main.
   const longRuns = [];
-  if (!tPer.length) for (const r of runsOf(rows.filter((x) => /test/i.test(x.campaign || '')).map((x) => x.day))) { const dd = R.daysBetween(r.from, r.to) + 1; if (dd > 12) { const e7 = R.addDays(r.from, 6); tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: e7, days: 7, note: 'first week · from your files' + cTxt(r.from, e7) }); longRuns.push({ from: R.addDays(r.from, 7), to: r.to }); } else tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: r.to, days: dd, note: 'from your files' + cTxt(r.from, r.to) }); }
+  // Before 2026 (Era 1) there was no test system: every ad just ran, so those runs count as Main whatever the campaign was called.
+  const oldRuns = [];
+  if (!tPer.length) for (const r of runsOf(rows.filter((x) => /test/i.test(x.campaign || '')).map((x) => x.day))) { const dd = R.daysBetween(r.from, r.to) + 1; if (R.eraOf(r.from) === 'era1') { oldRuns.push(r); continue; } if (dd > 12) { const e7 = R.addDays(r.from, 6); tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: e7, days: 7, note: 'first week · from your files' + cTxt(r.from, e7) }); longRuns.push({ from: R.addDays(r.from, 7), to: r.to }); } else tPer.push({ label: 'Testing', tone: 'live', from: r.from, to: r.to, days: dd, note: 'from your files' + cTxt(r.from, r.to) }); }
   out.push(...tPer);
   const isSale = ad.stage === 'seasonal', lbl = isSale ? 'Sale' : 'Main';
   const saved = mainStints(ad).length ? mainStints(ad) : ad.stage === 'main' && mainSinceOf(ad, data) ? [{ from: mainSinceOf(ad, data), to: null }] : [];
@@ -443,7 +445,8 @@ function adTimeline(ad, data) {
   // Older Main runs from the files (before the first saved date, outside any test).
   // After the first week it was left on in the test campaign: its own line, not counted as Main.
   for (const r of longRuns) { const live = (ad.stage === 'main' || ad.stage === 'testing') && last && R.daysBetween(r.to, last) <= 2; out.push({ label: 'Kept on', tone: 'mid', from: r.from, to: live ? null : r.to, days: R.daysBetween(r.from, live ? R.today() : r.to) + 1, note: 'left running in the test campaign' + (live ? '' : ', then off') }); }
-  const fileRuns = runsOf(rows.filter((x) => !/test/i.test(x.campaign || '') && !inTest(x.day) && (!firstSaved || x.day < firstSaved)).map((x) => x.day));
+  const inOld = (d) => oldRuns.some((r) => d >= r.from && d <= r.to);
+  const fileRuns = runsOf(rows.filter((x) => (!/test/i.test(x.campaign || '') || inOld(x.day)) && !inTest(x.day) && (!firstSaved || x.day < firstSaved)).map((x) => x.day));
   fileRuns.forEach((r, i) => { const live = !saved.length && i === fileRuns.length - 1 && (ad.stage === 'main' || ad.stage === 'seasonal') && !tg.off && last && R.daysBetween(r.to, last) <= 2;
     out.push({ label: lbl, tone: 'pass', from: r.from, to: live ? null : r.to, days: R.daysBetween(r.from, live ? R.today() : r.to) + 1, note: (live ? 'running' : 'turned off') + ' · from your files' + cTxt(r.from, r.to), src: 'file' }); });
   for (const m of saved) out.push({ label: lbl, tone: 'pass', from: m.from, to: m.to, days: R.daysBetween(m.from, m.to || R.today()) + 1, note: m.to ? 'turned off' : 'running', editable: !m.to });
@@ -463,7 +466,11 @@ function AdTimeline({ ad, data, reload, say }) {
   const cy = R.today().slice(0, 4), yr = (d) => d.slice(0, 4), wy = (d) => mdLabel(d) + (yr(d) !== cy ? ', ' + yr(d) : '');
   const range = (a, b) => (!b ? wy(a) : yr(a) === yr(b) ? `${mdLabel(a)} → ${mdLabel(b)}${yr(a) !== cy ? ', ' + yr(a) : ''}` : `${mdLabel(a)}, ${yr(a)} → ${mdLabel(b)}, ${yr(b)}`);
   const when = (x) => (x.label === 'Off' ? (x.approx ? 'around ' + mo(x.from) : wy(x.from)) : x.approx ? `around ${mo(x.from)}${x.to ? ' → ' + mo(x.to) : ''}` : x.to ? range(x.from, x.to) : wy(x.from) + (x.past ? '' : ' → now'));
-  return html`<section class="panel"><div class="row"><b>Timeline</b><span class="spacer"></span>${!add && html`<button class="link small" onClick=${() => setAdd(true)}>+ Add an earlier run</button>`}</div>
+  // Total days it ran: every run added up, counting a day once even if it ran in two campaigns that day.
+  const ranDays = new Set(); tl.filter((x) => x.label !== 'Off' && (x.to || !x.past)).forEach((x) => { for (let d = x.from, end = x.to || R.today(), k = 0; d <= end && k < 2000; d = R.addDays(d, 1), k++) ranDays.add(d); });
+  const nMain = tl.filter((x) => x.label === 'Main' || x.label === 'Sale').length;
+    return html`<section class="panel"><div class="row"><b>Timeline</b><span class="spacer"></span>${!add && html`<button class="link small" onClick=${() => setAdd(true)}>+ Add an earlier run</button>`}</div>
+    ${ranDays.size > 0 && html`<div class="small">Ran <b>${ranDays.size} day${ranDays.size === 1 ? '' : 's'}</b> in total${nMain ? ` · in Main ${nMain === 1 ? 'once' : nMain + ' times'}` : ''} · first ${wy(tl[0].from)}${tl.some((x) => x.approx) ? ' · rough dates included' : ''}</div>`}
     ${tl.length ? html`<div class="adtl">${tl.map((x) => html`<div><span class=${'chip t-' + x.tone}>${x.label}</span><b>${when(x)}</b><span class="tiny muted">${x.label === 'Off' ? 'turned off' : x.days ? `${x.approx ? 'about ' : ''}${x.days} day${x.days === 1 ? '' : 's'}` : ''}${x.note ? (x.label === 'Off' || x.days ? ' · ' : '') + x.note : ''}${x.editable ? html` · <label class="link tiny" style="position:relative;cursor:pointer">change date<input type="date" value=${x.from} max=${R.today()} onChange=${(e) => fixFrom(e.target.value)} style="position:absolute;inset:0;opacity:0;cursor:pointer" /></label>` : ''}${x.past ? html` · <button class="link tiny" onClick=${() => save((tags.pastRuns || []).filter((_, j) => j !== x.idx), 'Removed')}>remove</button>` : ''}</span></div>`)}</div>` : html`<div class="small muted">No runs yet.</div>`}
     ${add && html`<div class="adtladd"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
         <label class="f"><span>What</span><select class="inp" value=${f.kind} onChange=${(e) => setF({ ...f, kind: e.target.value })}><option>Main</option><option>Testing</option><option>Off</option></select></label>
