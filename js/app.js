@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=306';
-import * as R from './rules.js?v=306';
-import { importHistory } from './importer.js?v=306';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=306';
+import { createBackend } from './data.js?v=307';
+import * as R from './rules.js?v=307';
+import { importHistory } from './importer.js?v=307';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=307';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -4335,7 +4335,10 @@ function mainPlan(data, product) {
   const stepNow = mustOk === musts.length ? (extraOk ? rules.raiseStep : Math.round(rules.raiseStep / 2)) : 0;
   const scale = main.length && cur.spend ? { needBudget: !setB, ok: stepNow > 0, half: stepNow > 0 && !extraOk, checks: scaleChecks, mustOk, mustN: musts.length, perDay, to: perDay * (1 + (stepNow || rules.raiseStep) / 100), step: stepNow || rules.raiseStep, full: rules.raiseStep, lastRaise } : null;
   if (scale && scale.ok) budget = { call: `Can raise ${scale.step}%`, tone: 'good', why: scale.half ? 'Making money and holding, but only one good week, so a smaller step.' : 'Making money two weeks running and holding.' };
-  const swapNow = nowB === 'below' && (prevB === 'below' || (weak && per.find((x) => x.ad === weak.ad).h.prevBand === 'below'));
+  // A new ad went into Main in the last 7 days: that's the swap already happening, so give it a week before suggesting another.
+  const freshMain = main.map((a) => ({ a, d: mainSinceOf(a, data) })).filter((x) => x.d && x.d >= R.addDays(R.today(), -6)).sort((x, y) => y.d.localeCompare(x.d))[0] || null;
+  const thisGood = thisWk && thisWk.spend >= 30 && bandOf(thisWk) !== 'below';
+  const swapNow = nowB === 'below' && !freshMain && !market && !thisGood && (prevB === 'below' || (weak && per.find((x) => x.ad === weak.ad).h.prevBand === 'below'));
   // Testing: one testing campaign for every product, so slots are shared
   const slots = rules.slots, used = testingCount(data), free = Math.max(0, slots - used);
   const usedBy = [...new Set(data.ads.filter((a) => a.stage === 'testing').map((a) => (data.products.find((p) => p.id === a.product_id) || {}).name))].filter(Boolean);
@@ -4345,13 +4348,14 @@ function mainPlan(data, product) {
   const steps = [];
   steps.push({ tone: budget.tone, text: `Budget: ${budget.call}. ${budget.why} Main made ${R.xroas(cur.roas)} on ${R.money0(cur.spend)} in the last 7 days (${R.shortDate(w.a)} to ${R.shortDate(w.end)}); the week before ${R.xroas(prev.roas)}. Break-even ${R.xroas(be)}.` });
   if (weak) steps.push({ tone: 'warn', ad: weak.ad, text: `${displayName(weak.ad)} is the weakest in Main (${R.xroas(weak.roas)} on ${R.money0(weak.spend)}).${market ? ' The others dropped too, so this is likely the market; keep an eye on it rather than act.' : ''}` });
-  if (best) steps.push({ tone: 'live', ad: best.a, text: swapNow ? `Swap in ${displayName(best.a)} (full run ${R.xroas(best.r && best.r.full.roas)}). Main has been losing money two weeks, so restarting Meta's learning is worth it.` : `${displayName(best.a)} is ready on the Bench (full run ${R.xroas(best.r && best.r.full.roas)}). Swap it in only if Main stays under break-even next week, since adding an ad restarts Meta's learning.` });
+  if (best) steps.push({ tone: 'live', ad: best.a, text: freshMain ? `${displayName(best.a)} is ready on the Bench. You just added ${displayName(freshMain.a)} to Main (${mdLabel(freshMain.d)}), so wait until ${mdLabel(R.addDays(freshMain.d, 7))} before adding another: each new ad restarts Meta's learning.` : swapNow ? `Swap in ${displayName(best.a)} (full run ${R.xroas(best.r && best.r.full.roas)}). Main has been losing money two weeks, so restarting Meta's learning is worth it.` : `${displayName(best.a)} is ready on the Bench (full run ${R.xroas(best.r && best.r.full.roas)}). Swap it in only if Main stays under break-even next week, since adding an ad restarts Meta's learning.` });
   steps.push({ tone: free ? 'warn' : 'good', text: free ? `${free} of ${slots} test slots free; Up Next has ${next} ${product.name} ad${next === 1 ? '' : 's'}.${free > next ? ` Make ${free - next} more.` : ''}` : used > slots ? `${used} tests live, ${used - slots} over your ${slots} slots${usedBy.length ? ` (${usedBy.join(', ')})` : ''}.` : `All ${slots} test slots in use${usedBy.length ? ` (${usedBy.join(', ')})` : ''}.` });
   if (daysLeft >= 0) steps.push({ tone: 'live', text: `Black Friday: last regular test batch by ${R.shortDate(lastLaunch)} (${daysLeft} days left), so new winners are proven before the sale. Sale ads themselves go live Nov 25.` });
   if (new Date().getDay() === 5) steps.push({ tone: 'live', text: `It's Friday: if Main is weak, lowering it ~30% before the weekend lock limits weekend overspending.` });
   const d7 = `the last 7 days (${R.shortDate(w.a)} to ${R.shortDate(w.end)})`;
   const better = thisB && thisB !== 'below' && nowB === 'below';
   const head = budget.tone === 'good' ? 'Main is making money.'
+    : freshMain && nowB === 'below' ? `Under break-even over ${d7}, but you put ${displayName(freshMain.a)} in Main ${mdLabel(freshMain.d)}. Give it until ${mdLabel(R.addDays(freshMain.d, 7))} before swapping anything else. Hold.`
     : better ? `Under break-even over ${d7}, but this week is starting better (${R.xroas(thisWk.roas)} since Monday). Hold.`
     : nowB === 'below' && market ? `Under break-even over ${d7}, and every Main ad dropped together, so it looks like Meta. Hold.`
     : nowB === 'below' && swapNow ? 'Main has lost money two weeks running. Time to act.'
