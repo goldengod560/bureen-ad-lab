@@ -590,3 +590,15 @@ button.sktarget{display:flex;flex-direction:column;text-align:left;width:100%;cu
 .tscroll .t th:first-child,.tscroll .t td:first-child{position:sticky;left:0;background:var(--panel);z-index:1}
 .adtl{display:flex;flex-direction:column;gap:8px}.adtl>div{display:grid;grid-template-columns:76px 1fr;gap:2px 10px;align-items:center}.adtl>div .chip{grid-row:span 2;justify-self:start}.adtl b{font-size:14px}
 .adtladd{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px;margin-top:4px}.adtladd .f{display:flex;flex-direction:column;gap:4px}.adtladd .f>span{font-size:11.5px;color:var(--muted);font-weight:700}.adtladd .inp{min-height:36px;width:auto}
+.stages>div.past{opacity:.6}
+.scorecard{display:flex;flex-direction:column;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.scorecard .scr{display:grid;grid-template-columns:180px 1fr;gap:10px;font-size:13px}.scorecard .scr span{color:var(--muted)}.scorecard .scr b{font-weight:600}
+@media (max-width:700px){.scorecard .scr{grid-template-columns:1fr;gap:0}}
+.objrow{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.objrow .seg{flex:none}
+@media (max-width:700px){.objrow{flex-direction:column;align-items:stretch}}
+.objrow .seg button{min-height:32px;padding:4px 10px;font-size:12px}
+.livet,.cutt{display:inline-block;font-size:9.5px;font-weight:800;letter-spacing:.08em;padding:1px 5px;border-radius:4px;margin-right:4px;vertical-align:1px}
+.livet{background:rgba(255,201,74,.15);color:#FFC94A}.cutt{background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
+.objseg{display:flex;gap:4px;flex:none}.objseg button{border:1px solid var(--line);background:none;color:var(--muted);border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer}
+.objseg button.on.o-todo{color:var(--ink);border-color:var(--line2)}.objseg button.on.o-doing{color:#FFC94A;border-color:#FFC94A}.objseg button.on.o-done{background:var(--pass);border-color:var(--pass);color:#04101F}
+@media (max-width:700px){.objseg button{flex:1}}

@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=307';
-import * as R from './rules.js?v=307';
-import { importHistory } from './importer.js?v=307';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=307';
+import { createBackend } from './data.js?v=308';
+import * as R from './rules.js?v=308';
+import { importHistory } from './importer.js?v=308';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=308';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -1975,7 +1975,7 @@ function Today(ctx) {
   const budget = products.reduce((s, p) => s + (R.num((p.rules || {}).mainBudget) || 0), 0) + data.tests.filter((t) => t.status === 'active' && t.stage === 1).reduce((s, t) => s + (+t.budget || 0), 0);
   const mStart = day.slice(0, 8) + '01', mt = { ...periodTotals(data, mStart, day, econ), profit: rangeProfit(data, mStart, day, econ) };
   const dim = R.daysBetween(mStart, monthEnd(monthKey(mStart))) + 1, elapsed = R.daysBetween(mStart, day) + 1;
-  const gStage = stageFor(mStart), gLo = gStage.profit[0], gHi = gStage.profit[1];
+  const gStage = stageFor(mStart), [gLo, gHi] = monthTarget(mStart.slice(0, 7));
   const pace = mt.profit != null ? mt.profit / elapsed * dim : null;
   const spark = known.length > 1 ? (() => { const lo = Math.min(...known), hi = Math.max(...known), w = 120, h = 26; const pts = p7.map((v, i) => (v == null ? null : `${(i / 6 * w).toFixed(1)},${(h - 3 - (v - lo) / ((hi - lo) || 1) * (h - 6)).toFixed(1)}`)).filter(Boolean).join(' '); return html`<svg class="spark" width=${w} height=${h} viewBox=${`0 0 ${w} ${h}`} aria-hidden="true"><polyline points=${pts} fill="none" stroke="var(--pass)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" /></svg>`; })() : null;
   const meter = (pct, col, mark) => html`<div class="ovmeter"><i style=${`width:${Math.max(0, Math.min(100, pct)).toFixed(0)}%;background:${col}`}></i>${mark != null && html`<b style=${`left:${Math.max(0, Math.min(100, mark)).toFixed(0)}%`}></b>`}</div>`;
@@ -2704,8 +2704,8 @@ function trophyInputs(data) {
   const st = R.storeEcon(), stage = stageNow(), y = R.addDays(R.today(), -1), dm = dayMap(goalPeriods(data), st), curYm = monthKey(R.today());
   const months = []; for (let d = '2026-10-01'; d <= GOAL.by; d = R.addDays(monthEnd(monthKey(d)), 1)) { const ym = monthKey(d), g = stageFor(ym + '-01'), a = ym + '-01', e = monthEnd(ym), last = e < y ? e : y;
     const s0 = a > y ? null : sumRange(dm, a, last), dim = R.daysBetween(a, e) + 1;
-    months.push({ ym, lo: g.profit[0], hi: g.profit[1], actual: s0 && s0.days ? s0.profit : null, done: e <= y && s0 && s0.days === dim, current: ym === curYm }); }
-  const cm = months.find((m) => m.current) || { lo: stage.profit[0], hi: stage.profit[1], actual: null };
+    months.push({ ym, lo: monthTarget(ym)[0], hi: monthTarget(ym)[1], actual: s0 && s0.days ? s0.profit : null, done: e <= y && s0 && s0.days === dim, current: ym === curYm }); }
+  const cm = months.find((m) => m.current) || { lo: monthTarget(curYm)[0], hi: monthTarget(curYm)[1], actual: null };
   const crew = data.products.find((p) => p.kind === 'crew') || data.products[0], be0 = R.econOf(crew).opBE || 2.85, mp = crew ? mainPlan(data, crew) : null;
   const auto = { mainBE: !!(mp && mp.cur.spend && mp.cur.roas >= be0), bench2: data.ads.filter((a) => crew && a.product_id === crew.id && a.stage === 'bench').length >= 2 };
   return { data, dm, cm, months, stage, curYm, auto };
@@ -3200,7 +3200,7 @@ function TierWatcher({ data, setView }) {
       for (const ym of [monthKey(R.addDays(td.slice(0, 7) + '-01', -1)), monthKey(td)]) {
         const g = stageFor(ym + '-01'), end = monthEnd(ym), dim = R.daysBetween(ym + '-01', end) + 1;
         const days = Array.from({ length: dim }, (_, i) => { const d = ym + '-' + String(i + 1).padStart(2, '0'); const v = d < td ? dm.get(d) : null; return { d, v: v ? v.profit : null }; });
-        const T = goalTiers(g.profit[0], g.profit[1], days);
+        const T = goalTiers(monthTarget(ym)[0], monthTarget(ym)[1], days);
         T.tiers.filter((t) => t.on && t.on >= R.addDays(td, -8) && !seen.includes(ym + ':' + t.n)).forEach((t) => found.push({ ...t, ym, next: T.cur, dim, left: Math.max(1, R.daysBetween(td, end) + 1), actual: T.actual, money: t.i != null && days[t.i] ? days[t.i].v : null, early: R.daysBetween(t.on, end) }));
       }
       if (!found.length) return;
@@ -3228,7 +3228,7 @@ function TierWatcher({ data, setView }) {
 
 // =================== Stocks look: Goals ===================
 function StocksGoal(g) {
-  const { data, products, cm, dm, months, periods, st, stage, msDone, auto, setModal, curYm, dimNow, elapsed, classicBody, crew, be, reload, say, toggleCheck, autoInfo = {} } = g;
+  const { data, products, cm, dm, months, periods, st, stage, msDone, auto, ready, msReq = [], setModal, curYm, dimNow, elapsed, classicBody, crew, be, reload, say, toggleCheck, autoInfo = {} } = g;
   const dmF = useMemo(() => dayMap(periods, st, true), [periods, st]);
   const [tab, setTab0] = useState(() => lsGet('adlab-sk-gtab', 'month'));
   const setTab = (k) => { setTab0(k); lsSet('adlab-sk-gtab', k); };
@@ -3413,11 +3413,13 @@ function StocksGoal(g) {
           <div class="skfr tot"><span>Profit</span><div class="skfb">${flow.profit > 0 && html`<i style=${`left:${(100 - flow.profit / flow.sales * 100).toFixed(1)}%;width:${(flow.profit / flow.sales * 100).toFixed(1)}%;background:var(--pass)`}></i>`}</div><em class=${flow.profit >= 0 ? 'pos' : 'neg'}>${pctOf(flow.profit)}</em><b class=${flow.profit >= 0 ? 'pos' : 'neg'}>${signMoney(flow.profit)}</b></div>
           <div class="small" style="margin-top:6px">You keep <b>${flow.profit >= 0 ? R.money(flow.profit / flow.sales * 100) : '−' + R.money(-flow.profit / flow.sales * 100)} of every $100</b> in sales.${flow.costs[0] ? ` Biggest cost: ${flow.costs[0].name} (${Math.round(flow.costs[0].v / flow.sales * 100)}%)${flow.costs[1] ? `, then ${flow.costs[1].name} (${Math.round(flow.costs[1].v / flow.sales * 100)}%)` : ''}.` : ''}</div>
           ${flow.costs.some((c) => c.est) && html`<div class="tiny muted">est. = the app guessed it because the entry left it blank.</div>`}${flow.costs.some((c) => c.k === 'Not split up') && html`<div class="tiny muted">Not split up = days where you typed the exact profit, so the app can't tell which costs it was.</div>`}</section>` : html`<section class="panel skflow"><h2>Where the money went</h2><div class="empty">Add numbers for this month to see it.</div></section>`}
-      <section class="panel sklong"><h2>The long game · $12k/month by Sep 2027</h2>
+      <section class="panel sklong"><h2>The long game · $12k/month stretch by Sep 2027</h2><div class="tiny muted">${PROFIT_DEF}. Dates are the plan; the checks say if you're ready.</div>
         ${STAGES_GOAL.map((x, i) => x === stage ? html`<div class="sklst on"><div class="row"><b>${x.name}</b><span class="spacer"></span><span class="tiny muted">${x.months} · ${R.money0(x.profit[0])}–${R.money0(x.profit[1])}/mo</span></div>
-            ${STAGES_GOAL[i + 1] && html`<div class="tiny" style="font-weight:800;margin:8px 0 2px">To unlock ${STAGES_GOAL[i + 1].name} · ${msDone.filter(Boolean).length} of ${msDone.length}</div>`}
-            ${x.ms.map(([k, l, how], j) => html`<div class="skck"><button class=${'pltick' + (msDone[j] ? ' on' : '')} disabled=${how === 'auto'} title=${how === 'auto' ? 'The app ticks this' : msDone[j] ? 'Untick' : 'Tick it off'} onClick=${() => how !== 'auto' && toggleCheck && toggleCheck(k)}>${msDone[j] ? '✓' : ''}</button><span><b>${l}</b><br/><span class="tiny muted">${autoInfo[k] ? autoInfo[k] + ' · ' : ''}${how === 'auto' ? 'the app ticks this' : 'you tick this'}</span></span></div>`)}</div>`
-          : html`<div class="sklst"><b>${x.name}${i > stIdx ? ' 🔒' : ' ✓'}</b><span class="tiny muted">${x.months} · ${R.money0(x.profit[0])}–${R.money0(x.profit[1])}</span></div>`)}</section>
+            <div class="tiny muted" style="margin:4px 0">${x.goal}</div>
+            ${STAGES_GOAL[i + 1] && html`<div class="tiny" style="font-weight:800;margin:8px 0 2px">${ready ? `Ready for ${STAGES_GOAL[i + 1].name} ✓` : `Ready for ${STAGES_GOAL[i + 1].name}? ${msReq.filter(Boolean).length} of ${msReq.length} required checks`}</div>`}
+            ${x.ms.map(([k, l, how, opt], j) => html`<div class="skck"><button class=${'pltick' + (msDone[j] ? ' on' : '')} disabled=${how === 'auto'} title=${how === 'auto' ? 'The app ticks this' : msDone[j] ? 'Untick' : 'Tick it off'} onClick=${() => how !== 'auto' && toggleCheck && toggleCheck(k)}>${msDone[j] ? '✓' : ''}</button><span><b>${l}</b>${opt ? html` <span class="tiny muted">(optional)</span>` : ''}<br/><span class="tiny muted">${autoInfo[k] ? autoInfo[k] + ' · ' : ''}${how === 'auto' ? 'the app ticks this' : 'you tick this'}</span></span></div>`)}
+            ${x.key !== 'p1' && !x.past && auto && !auto.prove2 && html`<div class="tiny warnt" style="margin-top:6px">Prove isn't done yet: still need two months in a row at ${R.money0(PROVE_MIN)}+ without a major sale.</div>`}</div>`
+          : html`<div class="sklst"><b>${x.name}${x.past || i < stIdx ? ' ✓' : ' 🔒'}</b><span class="tiny muted">${x.months} · ${R.money0(x.profit[0])}–${R.money0(x.profit[1])}</span></div>`)}</section>
       <section class="panel sknums"><div class="row"><h2>Numbers you've entered</h2><span class="spacer"></span><button class="link small" onClick=${() => setModal({ type: PeriodForm, props: {} })}>+ Add numbers</button></div><div class="tiny muted">Profit here comes from these. Add a week, a month or custom dates.</div>
         ${periods.length ? periods.slice().reverse().slice(0, 8).map((x) => { const pr = periodProfit(x, st); return html`<div class="li small"><b style="width:110px">${x.from === x.to ? mdLabel(x.from) : `${mdLabel(x.from)} to ${mdLabel(x.to)}`}</b><span class="grow muted">${x.revType === 'net' ? 'Shopify' : 'Triple Whale'}${x.costFinal ? ' · final Sada bill' : ''}</span><b class=${pr.value >= 0 ? 'pos' : 'neg'}>${signMoney(pr.value)}</b><button class="link small" onClick=${() => setModal({ type: PeriodForm, props: { id: x.id } })}>Edit</button></div>`; }) : html`<div class="empty">No numbers yet.</div>`}
         <span class="spacer"></span><button class="link small" style="align-self:flex-start" onClick=${() => setTab('calendar')}>All numbers and the monthly report →</button></section>
@@ -4686,7 +4688,9 @@ function periodTotals(data, start, end, econ) {
   const profit = shopB.length && !sb.missing ? revB * (1 - sb.pct / 100 - (R.num(st.feePct) || 0) / 100) - ordB * perOrder - mBoth.spend - appsCost : null;
   const shopDays = shopSet.size, days = R.daysBetween(start, end) + 1;
   const shopFrom = shop.length ? shop.reduce((a, d) => (d.day < a ? d.day : a), shop[0].day) : null;
-  return { revenue, orders, units, spend: m.spend, metaRev: m.revenue, metaBuys: m.purchases, mer: mBoth.spend && shopB.length ? revB / mBoth.spend : null, roas: m.roas,
+  // Cutoffs, so the page can say which numbers are live and which stop at the last full day in your Ads Manager files.
+  const shopTo = shop.length ? shop.reduce((x, d) => (d.day > x ? d.day : x), '') : null, metaTo = meta.length ? meta.reduce((x, r) => (r.day > x ? r.day : x), '') : null;
+  return { shopTo, metaTo, revB, ordB, revenue, orders, units, spend: m.spend, metaRev: m.revenue, metaBuys: m.purchases, mer: mBoth.spend && shopB.length ? revB / mBoth.spend : null, roas: m.roas,
     aov: orders ? revenue / orders : null, cpa: ordB && mBoth.spend ? mBoth.spend / ordB : null, profit, hasShop: shop.length > 0, hasMeta: meta.length > 0,
     shopDays, days, shopFrom, partial: shop.length > 0 && shopDays < days };
 }
@@ -4711,6 +4715,9 @@ function Stats(ctx) {
   const { start, end, n } = rangeDays(rk, cr);
   const pStart = R.addDays(start, -n), pEnd = R.addDays(start, -1);
   const cur = periodTotals(data, start, end, econ), prev = periodTotals(data, pStart, pEnd, econ);
+  // Live vs full days: Shopify sales and orders include today so far; ad spend, MER and profit stop at the last day in your Ads Manager files.
+  const live = cur.shopTo && cur.shopTo >= R.today(), cut = cur.metaTo && cur.metaTo < end ? cur.metaTo : null;
+  const cutTxt = cut ? `${mdLabel(start)}–${mdLabel(cut)}` : null;
   const labels = Array.from({ length: n }, (_, i) => R.addDays(start, i));
   const byDayShop = new Map(data.shop_days.map((d) => [d.day, d]));
   const metaByDay = new Map(); data.meta_days.forEach((r) => { if (r.day >= start && r.day <= end) metaByDay.set(r.day, (metaByDay.get(r.day) || 0) + (+r.spend || 0)); });
@@ -4738,12 +4745,12 @@ function Stats(ctx) {
     <div class="grid2"><${ShopSync} ...${ctx} /><${MetaDrop} ...${ctx} /></div>
     ${noData ? html`<div class="empty">No numbers yet. Connect Shopify and add your first Ads Manager file to see stats.</div>` : html`
     <section class="tiles k6">
-      <div class="tile"><div class="k" title="Shopify's Total sales minus taxes: product sales after discounts and refunds, plus shipping charges and return fees.">Sales (no tax)</div><div class="v">${cur.hasShop ? R.money0(cur.revenue) : '—'}</div><div class="s">${cur.partial ? html`<span class="warnt">Shopify only has ${cur.shopDays} of these ${cur.days} days (from ${R.shortDate(cur.shopFrom)})</span>` : html`<${Delta} now=${cur.revenue} prev=${prev.partial || !prev.hasShop ? null : prev.revenue} /> vs prior ${n} days`}</div></div>
-      <div class="tile"><div class="k">Ad spend</div><div class="v">${cur.hasMeta ? R.money0(cur.spend) : '—'}</div><div class="s"><${Delta} now=${cur.spend} prev=${prev.spend} good="flat" /> Meta</div></div>
-      <div class=${'tile ' + (cur.mer != null && cur.mer < (bev.roas || 0) ? 'warn' : '')}><div class="k">MER (blended ROAS)</div><div class="v">${R.xroas(cur.mer)}</div><div class="s">Store break-even ${R.xroas(bev.roas)}${bev.estimated ? ' (est.)' : ''} · <${Delta} now=${cur.mer} prev=${prev.mer} /></div></div>
-      <div class="tile"><div class="k">Profit (est.)</div><div class="v">${cur.profit == null ? '—' : R.money0(cur.profit)}</div><div class="s">After product, postage, fees, ads and apps${cur.partial ? ` · ${cur.shopDays} days with Shopify data` : ''}${bev.estimated ? ' · uses Crew\'s cost ratio' : ''}</div></div>
-      <div class="tile"><div class="k">Orders · AOV</div><div class="v">${cur.hasShop ? cur.orders : '—'} <small>· ${R.money(cur.aov)}</small></div><div class="s"><${Delta} now=${cur.orders} prev=${prev.orders} /> orders</div></div>
-      <div class="tile"><div class="k">Meta ROAS · CPA</div><div class="v">${R.xroas(cur.roas)} <small>· ${R.money(cur.cpa)}</small></div><div class="s">${Math.round(cur.metaBuys)} Meta-reported buys</div></div>
+      <div class="tile"><div class="k" title="Shopify's Total sales minus taxes: product sales after discounts and refunds, plus shipping charges and return fees.">Sales (no tax)</div><div class="v">${cur.hasShop ? R.money0(cur.revenue) : '—'}</div>${live && html`<div class="s"><span class="livet">LIVE</span> includes today so far</div>`}<div class="s">${cur.partial ? html`<span class="warnt">Shopify only has ${cur.shopDays} of these ${cur.days} days (from ${R.shortDate(cur.shopFrom)})</span>` : html`<${Delta} now=${cur.revenue} prev=${prev.partial || !prev.hasShop ? null : prev.revenue} /> vs prior ${n} days`}</div></div>
+      <div class="tile"><div class="k">Ad spend</div><div class="v">${cur.hasMeta ? R.money0(cur.spend) : '—'}</div>${cutTxt && html`<div class="s"><span class="cutt">FULL DAYS</span> ${cutTxt} · last Ads Manager file</div>`}<div class="s"><${Delta} now=${cur.spend} prev=${prev.spend} good="flat" /> Meta</div></div>
+      <div class=${'tile ' + (cur.mer != null && cur.mer < (bev.roas || 0) ? 'warn' : '')}><div class="k">MER (blended ROAS)</div><div class="v">${R.xroas(cur.mer)}</div>${cutTxt && html`<div class="s"><span class="cutt">FULL DAYS</span> ${cutTxt}: ${R.money0(cur.revB)} sales ÷ ${R.money0(cur.mer ? cur.revB / cur.mer : cur.spend)} spend</div>`}<div class="s">Store break-even ${R.xroas(bev.roas)}${bev.estimated ? ' (est.)' : ''} · <${Delta} now=${cur.mer} prev=${prev.mer} /></div></div>
+      <div class="tile"><div class="k">Profit (est.)</div><div class="v">${cur.profit == null ? '—' : R.money0(cur.profit)}</div>${cutTxt && html`<div class="s"><span class="cutt">FULL DAYS</span> ${cutTxt}</div>`}<div class="s">After product, postage, fees, ads and apps${cur.partial ? ` · ${cur.shopDays} days with Shopify data` : ''}${bev.estimated ? ' · uses Crew\'s cost ratio' : ''}</div></div>
+      <div class="tile"><div class="k">Orders · AOV</div><div class="v">${cur.hasShop ? cur.orders : '—'} <small>· ${R.money(cur.aov)}</small></div>${live && html`<div class="s"><span class="livet">LIVE</span> includes today so far</div>`}<div class="s"><${Delta} now=${cur.orders} prev=${prev.orders} /> orders</div></div>
+      <div class="tile"><div class="k">Meta ROAS · CPA</div><div class="v">${R.xroas(cur.roas)} <small>· ${R.money(cur.cpa)}</small></div>${cutTxt && html`<div class="s"><span class="cutt">FULL DAYS</span> ${cutTxt}</div>`}<div class="s">${Math.round(cur.metaBuys)} Meta-reported buys</div></div>
     </section>
     ${LOOK === 'stocks' && html`<div class="grid2"><${StockStatsTop} cur=${cur} start=${start} end=${end} data=${data} econ=${econ} /><${Positions} rows=${adRows} data=${data} setModal=${setModal} /></div>`}
     <div class="grid2">
@@ -4763,19 +4770,40 @@ function Stats(ctx) {
 }
 
 // ---------- goal ----------
-// $12,000/month profit by September 2027, in four stages. Profit = all online sales (ads, organic, email)
-// minus product, shipping, fees, ads and fixed costs; family pay isn't subtracted.
+// $12,000/month profit by September 2027 (the stretch). Profit = all online sales (ads, organic, email) minus product,
+// shipping, fees, ads, apps and other costs, BEFORE owner and family pay (family pay isn't subtracted).
 const GOAL = { profit: 12000, by: '2027-09-30' };
+const PROFIT_DEF = 'Profit before owner and family pay';
+// Each month's baseline and stretch. October and November keep the targets they were graded on.
+// January onward is reviewed after every finished month (change it here and note why).
+const MONTH_TARGETS = {
+  '2026-10': [300, 1000], '2026-11': [300, 1000], '2026-12': [1500, 2500],
+  '2027-01': [1800, 3000], '2027-02': [2000, 3200], '2027-03': [2300, 3800], '2027-04': [2500, 4500], '2027-05': [3500, 5500],
+  '2027-06': [4500, 7000], '2027-07': [5500, 8000], '2027-08': [6500, 10000], '2027-09': [7500, 12000],
+};
+const PROVE_MIN = 2000;
+// Phases are the planned calendar. Whether you're actually ready is shown separately (the readiness checks):
+// reaching a phase's date never means you're ready for it. ms: [key, label, 'auto'|'manual', optional?]
 const STAGES_GOAL = [
-  { key: 'q4', name: 'Rebuild', months: 'Now to Dec 2026', from: '2026-10-01', to: '2026-12-31', roas: [3.0, 3.3], spend: [90, 130], margin: 35, profit: [300, 1000],
+  { key: 'q4', name: 'Rebuild', months: 'Oct to Nov 2026', from: '2026-10-01', to: '2026-11-30', roas: [3.0, 3.3], margin: 35, past: true,
+    goal: 'Get back to steady profit.',
     ms: [['mainBE', 'Every Main above break-even', 'auto'], ['bench2', 'A tested backup for every product in Main', 'auto'], ['bf', 'Get through Black Friday without losing money', 'manual']] },
-  { key: 'q1', name: 'Grow', months: 'Jan to Mar 2027', from: '2027-01-01', to: '2027-03-31', roas: [3.3, 3.6], spend: [150, 250], margin: 37, profit: [1500, 3000],
-    ms: [['ls', 'Long Sleeve in Main', 'auto'], ['mains3', '3 working Crew Mains', 'auto'], ['aov', 'Bigger orders (average order up)', 'manual']] },
-  { key: 'q2', name: 'Scale', months: 'Apr to Jun 2027', from: '2027-04-01', to: '2027-06-30', roas: [3.5, 3.9], spend: [250, 400], margin: 39, profit: [3500, 7000],
-    ms: [['vneck', 'V-Neck in Main', 'auto'], ['tank', 'Tank in Main', 'auto'], ['repeat', 'Email and repeat buyers growing', 'manual']] },
-  { key: 'q3', name: 'Target', months: 'Jul to Sep 2027', from: '2027-07-01', to: '2027-09-30', roas: [3.8, 4.2], spend: [500, 700], margin: 40, profit: [8000, 12000],
-    ms: [['all', 'Every main product has a working Main', 'manual'], ['twelve', '$12,000 profit in September', 'manual']] },
+  { key: 'p1', name: 'Prove', months: 'Dec 2026 to Feb 2027', from: '2026-12-01', to: '2027-02-28', roas: [3.3, 3.6], margin: 36,
+    goal: 'Steady profit without a big sale: two months in a row at $2,000+ that had no major promotion.',
+    ms: [['prove2', `Two months in a row at ${'$'}2,000+ without a major sale`, 'auto'], ['mainBE', 'Every Main above break-even', 'auto'], ['bench2', 'A tested backup for every product in Main', 'auto']] },
+  { key: 'p2', name: 'Transition', months: 'Mar to May 2027', from: '2027-03-01', to: '2027-05-31', roas: [3.3, 3.6], margin: 36,
+    goal: 'Move from winter products to year-round ones (Crew Neck, V-Neck, Tank Top) and keep profit while doing it.',
+    ms: [['winter50', 'Winter products under half of ad spend', 'auto'], ['crewBE', 'Crew Neck Main above break-even', 'auto'], ['vtMain', 'V-Neck or Tank Top in Main', 'auto'], ['held', 'No finished Transition month under its baseline', 'auto']] },
+  { key: 'p3', name: 'Scale', months: 'Jun to Jul 2027', from: '2027-06-01', to: '2027-07-31', roas: [3.4, 3.8], margin: 37,
+    goal: 'More profitable ad volume, better margins, bigger orders and more repeat buyers.',
+    ms: [['mainBE', 'Every Main above break-even', 'auto'], ['margin13', 'Profit margin 13%+ last full month (nice to have, not required)', 'auto', true], ['ff', 'Fulfillment ready for 40+ orders a day', 'manual']] },
+  { key: 'p4', name: 'Target', months: 'Aug to Sep 2027', from: '2027-08-01', to: '2027-09-30', roas: [3.5, 4.0], margin: 38,
+    goal: `Steady ${'$'}7,500–${'$'}12,000 months, with ${'$'}12,000 as the stretch.`,
+    ms: [['all', 'Every main product has a working Main', 'manual'], ['twelve', 'A $12,000 month', 'auto', true]] },
 ];
+// A phase's range: its first month's baseline to its last month's stretch.
+for (const g of STAGES_GOAL) { const ks = Object.keys(MONTH_TARGETS).filter((k) => k >= g.from.slice(0, 7) && k <= g.to.slice(0, 7)); g.profit = ks.length ? [Math.min(...ks.map((k) => MONTH_TARGETS[k][0])), Math.max(...ks.map((k) => MONTH_TARGETS[k][1]))] : [0, 0]; }
+const monthTarget = (ym) => MONTH_TARGETS[ym] || stageFor(ym + '-01').profit;
 const stageNow = () => { const t = R.today(); return STAGES_GOAL.find((g) => t <= g.to) || STAGES_GOAL[STAGES_GOAL.length - 1]; };
 const lastSunday = () => { const d = R.parseDay(R.today()); d.setDate(d.getDate() - ((d.getDay() + 7) % 7 || 7)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 // ---- numbers you enter for any date range (a week, a month, custom dates) ----
@@ -4907,7 +4935,7 @@ function Goal(ctx) {
   const yms = []; for (let d = '2026-10-01'; d <= GOAL.by; d = R.addDays(monthEnd(monthKey(d)), 1)) yms.push(monthKey(d));
   const curYm = monthKey(t);
   const months = yms.map((ym) => {
-    const g = stageFor(ym + '-01'), start = ym + '-01', end = monthEnd(ym), dim = R.daysBetween(start, end) + 1;
+    const g = { profit: monthTarget(ym) }, start = ym + '-01', end = monthEnd(ym), dim = R.daysBetween(start, end) + 1;
     const last = end < y ? end : y, future = start > y;
     const s0 = future ? null : sumRange(dm, start, last);
     const actual = s0 && s0.days ? s0.profit : null, partial = s0 ? s0.days < dim : false;
@@ -4930,7 +4958,7 @@ function Goal(ctx) {
   }
   const [showPast, setShowPast] = useState(() => { try { return localStorage.getItem('adlab-showpast') === '1'; } catch (e) { return false; } });
   const togglePast = () => { const v = !showPast; setShowPast(v); try { localStorage.setItem('adlab-showpast', v ? '1' : '0'); } catch (e) {} };
-  const cm = months.find((m) => m.current) || { lo: stage.profit[0], hi: stage.profit[1], actual: null, days: 0, dim: 30, missing: [] };
+  const cm = months.find((m) => m.current) || { lo: monthTarget(curYm)[0], hi: monthTarget(curYm)[1], actual: null, days: 0, dim: 30, missing: [] };
   const dimNow = cm.dim, elapsed = R.daysBetween(curYm + '-01', y) + 1;
   const paceLo = cm.lo * elapsed / dimNow;
   const hitNow = cm.actual != null && cm.actual >= cm.lo, crushNow = cm.actual != null && cm.actual >= cm.hi;
@@ -4958,8 +4986,20 @@ function Goal(ctx) {
     mains3: crew ? data.ads.filter((a) => a.product_id === crew.id && a.stage === 'main').filter((a) => { const h = mainHealth(a, data, crew); return !h || h.money !== 'below'; }).length >= 3 : false,
     vneck: data.ads.some((a) => a.stage === 'main' && kindOf(a) === 'vneck'),
     tank: data.ads.some((a) => a.stage === 'main' && kindOf(a) === 'tank'),
+    ...(() => {
+      // Prove: two finished months in a row (from December 2026) at $2,000+ with no major sale in them.
+      let run = 0, best = 0; for (const m of months.filter((x) => x.ym >= '2026-12' && x.done)) { if (m.actual >= PROVE_MIN && !majorSaleIn(data, m.ym)) { run++; best = Math.max(best, run); } else run = 0; }
+      const ws = winterShare(data, R.addDays(y, -27), y), crewPl = crew ? mainPlan(data, crew) : null, crewBe = crew ? R.econOf(crew).opBE : null;
+      const tr = months.filter((m) => m.ym >= '2027-03' && m.ym <= '2027-05' && m.done);
+      const lastFull = months.filter((m) => m.done && m.s && m.s.rev).pop();
+      return { prove2: best >= 2, proveRun: run, winter50: !!(ws && ws.spend < 0.5), winterNow: ws, crewBE: !!(crewPl && crewPl.cur.spend && crewBe && crewPl.cur.roas >= crewBe), crewNow: crewPl && crewPl.cur.spend ? crewPl.cur.roas : null, crewBe,
+        vtMain: data.ads.some((a) => a.stage === 'main' && ['vneck', 'tank'].includes(kindOf(a))), held: tr.length > 0 && tr.every((m) => m.actual >= m.lo), trDone: tr,
+        margin13: !!(lastFull && lastFull.actual / lastFull.s.rev >= 0.13), lastFull, twelve: months.some((m) => m.done && m.actual >= 12000) };
+    })(),
   };
-  const msDone = stage.ms.map(([k, , how]) => (how === 'auto' ? auto[k] : !!checks[k]));
+  const msDone = stage.ms.map(([k, , how]) => (how === 'auto' ? !!auto[k] : !!checks[k]));
+  // Ready for the next phase: every required check done (optional ones are nice to have). The calendar alone never makes you ready.
+  const msReq = stage.ms.map((m, i) => (m[3] ? null : msDone[i])).filter((v) => v != null), ready = msReq.every(Boolean);
   // What each check is looking at, in plain words, so you can see why it is or isn't ticked.
   const shortAd = (a) => String(a.base_name || '').replace(/^(IMG|VID)\s*\|\s*/i, '').split(/\s*\|\s*/).slice(0, 3).join(' | ');
   const pNm = (k) => (products.find((p) => p.kind === k) || {}).name || k;
@@ -4973,8 +5013,16 @@ function Goal(ctx) {
     vneck: mainsOf('vneck').length ? `In Main: ${mainsOf('vneck').map(shortAd).join(', ')}` : `No ${pNm('vneck')} ad in Main yet`,
     tank: mainsOf('tank').length ? `In Main: ${mainsOf('tank').map(shortAd).join(', ')}` : `No ${pNm('tank')} ad in Main yet`,
     bf: `Sale runs ${mdLabel(BF_DAY)}–Dec 1 · tick it after if the sale made money`,
+    prove2: (() => { const fin = months.filter((m) => m.ym >= '2026-12' && m.done); return fin.length ? fin.map((m) => `${MON_LONG[+m.ym.slice(5) - 1].slice(0, 3)} ${signMoney(m.actual)}${majorSaleIn(data, m.ym) ? ' (major sale, doesn\'t count)' : m.actual >= PROVE_MIN ? ' ✓' : ' ✗'}`).join(' · ') : 'No finished month yet since December'; })(),
+    winter50: auto.winterNow ? `Long Sleeve + Thermal: ${Math.round(auto.winterNow.spend * 100)}% of ad spend, last 28 days` : 'No ad spend in your files for the last 28 days',
+    crewBE: auto.crewNow != null ? `Crew Main ${R.xroas(auto.crewNow)} vs ${R.xroas(auto.crewBe)} break-even, last 7 days` : 'No Crew Neck Main spend in the last 7 days',
+    vtMain: auto.vtMain ? 'In Main ✓' : 'Neither is in Main yet',
+    held: auto.trDone.length ? auto.trDone.map((m) => `${MON_LONG[+m.ym.slice(5) - 1].slice(0, 3)} ${signMoney(m.actual)} of ${R.money0(m.lo)} ${m.actual >= m.lo ? '✓' : '✗'}`).join(' · ') : 'No Transition month finished yet',
+    margin13: auto.lastFull ? `${MON_LONG[+auto.lastFull.ym.slice(5) - 1]}: ${(auto.lastFull.actual / auto.lastFull.s.rev * 100).toFixed(1)}% profit margin` : 'No finished month yet',
+    twelve: 'Any finished month at $12,000+',
+    ff: 'Staff, packing and shipping can handle 40+ orders a day · you tick this',
   };
-  const stageOk = mer != null && mer >= stage.roas[0] && spendDay >= stage.spend[0] && (margin == null || margin >= stage.margin) && msDone.every(Boolean);
+  const stageOk = ready;
   const nextStage = STAGES_GOAL[STAGES_GOAL.indexOf(stage) + 1];
   const toggleCheck = async (k) => { const next = { ...st, goalChecks: { ...checks, [k]: !checks[k] } }; await be_.saveStore(next); R.setStoreEcon(next); await reload(); };
   const editFixed = () => setModal({ type: AppsForm, props: {} });
@@ -5024,16 +5072,19 @@ function Goal(ctx) {
     <section class="panel"><div class="row"><h2 style="margin:0">Road to $12,000 a month</h2><span class="spacer"></span>${before.length > 0 && html`<button class="link small" onClick=${togglePast}>${showPast ? 'Hide before the plan' : 'Show before the plan'}</button>`}<span class="tiny muted">Oct 2026 to Sep 2027</span></div>
       <${RoadChart} months=${months} before=${showPast ? before : []} />
       ${!before.length && html`<div class="tiny muted">Want your months before October as a baseline? <button class="link tiny" onClick=${() => setModal({ type: PastMonthsForm, props: {} })}>Add past months</button></div>`}
-      <div class="stages">${STAGES_GOAL.map((g) => html`<div class=${g === stage ? 'on' : ''}><b>${g.name}</b>${g.months}<br/>${R.money0(g.profit[0])}–${R.money0(g.profit[1])}/mo</div>`)}</div>
+      <div class="stages">${STAGES_GOAL.map((g) => html`<div class=${(g === stage ? 'on' : '') + (g.past ? ' past' : '')} title=${g.goal}><b>${g.name}${g.past ? ' ✓' : ''}</b>${g.months}<br/>${R.money0(g.profit[0])}–${R.money0(g.profit[1])}/mo${g === stage ? html`<br/><span class=${'tiny ' + (ready ? 'pos' : 'muted')}>${ready ? 'Ready for the next phase' : `Ready: ${msReq.filter(Boolean).length} of ${msReq.length} checks`}</span>` : ''}</div>`)}</div>
+      <div class="tiny muted">${PROFIT_DEF}. Phases are the planned calendar; the checks say whether you're actually ready. January onward is reviewed after each finished month.</div>
     </section>
     <${ReportCard} data=${data} dm=${dm} months=${months} before=${before} />
     <div class="grid2">
       <section class="panel"><div class="row"><h2 style="margin:0">${stage.name} stage</h2><span class="spacer"></span><span class="tiny muted">${R.daysBetween(t, stage.to)} days left</span></div>
-        ${stageOk && html`<div class="status good small"><b>Stage complete.</b> ${nextStage ? `${nextStage.name} is next.` : ''}</div>`}
+        <div class="small">${stage.goal}</div>
+        ${stageOk ? html`<div class="status good small"><b>Ready.</b> ${nextStage ? `Every required check is done, so you're ready for ${nextStage.name} whenever its dates come.` : ''}</div>` : html`<div class="tiny muted">Planned until ${mdLabel(stage.to)}. The date moving on doesn't make you ready: the checks below do.</div>`}
+        ${stage.key !== 'p1' && !stage.past && !auto.prove2 && html`<div class="status warn small"><b>Prove isn't done yet.</b> Still need two months in a row at ${R.money0(PROVE_MIN)}+ without a major sale.</div>`}
         <${GoalBar} label="Blended ROAS" now=${mer} lo=${stage.roas[0]} hi=${stage.roas[1]} fmt=${(v) => v.toFixed(2) + 'x'} sub=${s28.days ? `Store sales ÷ ad spend, last ${s28.days} days with numbers. Break-even ${R.xroas(be)}.` : ''} />
-        <${GoalBar} label="Ad spend per day" now=${spendDay} lo=${stage.spend[0]} hi=${stage.spend[1]} fmt=${R.money0} />
+        <div class="small muted">Ad spend: ${spendDay == null ? '—' : R.money0(spendDay) + '/day'} over the last 28 days with numbers. Not a goal: budgets follow your scaling rules, not these targets.</div>
         <${GoalBar} label="Margin before ads" now=${margin} lo=${stage.margin} hi=${stage.margin + 5} fmt=${(v) => v.toFixed(0) + '%'} sub=${margin == null && s28.days ? 'Needs real profit (Triple Whale or exact) for these days.' : ''} />
-        <div class="list">${stage.ms.map(([k, l, how], i) => html`<div class="li"><span class=${'chip t-' + (msDone[i] ? 'pass' : 'muted')}>${msDone[i] ? 'Done' : 'Not yet'}</span><span class="grow small">${l}</span>${how === 'manual' ? html`<button class="link small" onClick=${() => toggleCheck(k)}>${msDone[i] ? 'Undo' : 'Mark done'}</button>` : html`<span class="tiny muted">auto</span>`}</div>`)}</div>
+        <div class="list">${stage.ms.map(([k, l, how, opt], i) => html`<div class="li"><span class=${'chip t-' + (msDone[i] ? 'pass' : 'muted')}>${msDone[i] ? 'Done' : opt ? 'Optional' : 'Not yet'}</span><span class="grow small">${l}${autoInfo[k] ? html`<br/><span class="tiny muted">${autoInfo[k]}</span>` : ''}</span>${how === 'manual' ? html`<button class="link small" onClick=${() => toggleCheck(k)}>${msDone[i] ? 'Undo' : 'Mark done'}</button>` : html`<span class="tiny muted">auto</span>`}</div>`)}</div>
       </section>
       <section class="panel"><h2>Let's check together</h2>
         ${items.length ? html`<ol style="margin:0;padding-left:20px" class="small">${(moreChecks ? items : items.slice(0, 3)).map((it) => html`<li style="margin:6px 0"><span class=${'dot ' + it.tone}></span>${it.text}${it.act && html` <button class="link small" onClick=${it.act[1]}>${it.act[0]}</button>`}</li>`)}</ol>
@@ -5069,7 +5120,7 @@ function Goal(ctx) {
           </div>
         </div></div>`}
     </section>`;
-  if (LOOK === 'stocks') return html`<${StocksGoal} data=${data} products=${products} cm=${cm} dm=${dm} months=${months} periods=${periods} st=${st} stage=${stage} msDone=${msDone} auto=${auto} setModal=${setModal} curYm=${curYm} dimNow=${dimNow} elapsed=${elapsed} classicBody=${classicBody} crew=${crew} be=${be} reload=${reload} say=${say} toggleCheck=${toggleCheck} autoInfo=${autoInfo} />`;
+  if (LOOK === 'stocks') return html`<${StocksGoal} data=${data} products=${products} cm=${cm} dm=${dm} months=${months} periods=${periods} st=${st} stage=${stage} msDone=${msDone} auto=${auto} ready=${ready} msReq=${msReq} setModal=${setModal} curYm=${curYm} dimNow=${dimNow} elapsed=${elapsed} classicBody=${classicBody} crew=${crew} be=${be} reload=${reload} say=${say} toggleCheck=${toggleCheck} autoInfo=${autoInfo} />`;
   return classicBody;
 }
 // Add numbers for any dates: this week, last week, a month or custom.
@@ -5127,6 +5178,37 @@ function monthReport(data, dm, ym) {
   const lesson = null;
   return { ym, s0, p0, meta, ads, best: ads[0], worst: ads.length > 1 ? ads[ads.length - 1] : null, tests: tests.length, passed, failed, changes, lesson, acts: acts.slice(0, 4) };
 }
+// Growth scorecard for one month. Everything comes from your Ads Manager files and the tests you've logged; anything the
+// files can't support is left out rather than guessed.
+function monthScorecard(data, ym) {
+  const a = ym + '-01', b = monthEnd(ym), pb = R.addDays(a, -1), pa = monthKey(pb) + '-01';
+  const rows = data.meta_days.filter((r) => r.day >= a && r.day <= b), prow = data.meta_days.filter((r) => r.day >= pa && r.day <= pb);
+  const days = new Set(rows.map((r) => r.day)).size, pdays = new Set(prow.map((r) => r.day)).size;
+  if (!days) return null;
+  const isTest = (c) => /test/i.test(c || '');
+  const perDay = (rs, n) => { const m = new Map(); for (const r of rs) { const k = r.campaign || '—'; m.set(k, (m.get(k) || 0) + (+r.spend || 0)); } for (const [k, v] of m) m.set(k, v / n); return m; };
+  const cur = perDay(rows, days), prev = pdays >= 20 ? perDay(prow, pdays) : null;
+  const total = rows.reduce((t, r) => t + (+r.spend || 0), 0), testSp = rows.filter((r) => isTest(r.campaign)).reduce((t, r) => t + (+r.spend || 0), 0);
+  let growth = null;
+  if (prev) { let vert = 0, fresh = 0, test = 0, stopped = 0;
+    for (const [k, v] of cur) { const pv = prev.get(k) || 0; if (isTest(k)) test += v - pv; else if (pv > 0) vert += v - pv; else fresh += v; }
+    for (const [k, pv] of prev) if (!cur.has(k)) { if (isTest(k)) test -= pv; else stopped -= pv; }
+    growth = { vert, fresh, test, stopped, change: total / days - [...prev.values()].reduce((t, v) => t + v, 0) }; }
+  // Stage 1 and Stage 2 results that finished this month. "Not enough delivery" is kept apart from fails.
+  const t1 = data.tests.filter((t) => t.stage === 1 && t.status === 'complete' && t.start_date && !isDupTest(t) && testEnd(t, data) >= a && testEnd(t, data) <= b);
+  const s1 = { n: t1.length, pass: t1.filter((t) => ['pass', 'strong_pass'].includes(t.result)).length, mid: t1.filter((t) => t.result === 'mid').length, fail: t1.filter((t) => t.result === 'fail').length, thin: t1.filter((t) => ['insufficient', 'unfair'].includes(t.result)).length };
+  const t2 = data.tests.filter((t) => t.stage === 2 && t.status === 'complete' && t.start_date && testEnd(t, data) >= a && testEnd(t, data) <= b);
+  const s2 = { n: t2.length, held: t2.filter((t) => ['held', 'winner'].includes(t.result)).length };
+  // Durability: ads that went into Main in the 90 days before the month ended. Did their first 14 and 30 days in Main make money?
+  const dur = { 14: [0, 0], 30: [0, 0] };
+  for (const ad of data.ads) {
+    const p = data.products.find((x) => x.id === ad.product_id), be = p && R.econOf(p).opBE; if (!be) continue;
+    const starts = [...new Set([...mainStints(ad).map((m) => m.from), ...data.tests.filter((t) => t.ad_id === ad.id && t.stage === 2 && t.start_date).map((t) => t.start_date)])].filter((d) => d && d <= b && d >= R.addDays(b, -89));
+    const all = rowsForAd(ad, data.meta_days);
+    for (const f of starts) for (const n of [14, 30]) { const e = R.addDays(f, n - 1); if (e > b) continue; const q = sumRows(all.filter((r) => r.day >= f && r.day <= e && !/test/i.test(r.campaign || ''))); if (!q.spend) continue; dur[n][1]++; if (q.roas >= be) dur[n][0]++; }
+  }
+  return { days, spendDay: total / days, testShare: total ? testSp / total : null, growth, s1, s2, dur, winter: winterShare(data, a, b) };
+}
 function ReportCard({ data, dm, months, before }) {
   const t = R.today(), cur = monthKey(t);
   const opts = [...before.filter((m) => !m.block).map((m) => m.ym), ...months.map((m) => m.ym)].filter((ym) => ym < cur && (sumRange(dm, ym + '-01', monthEnd(ym)).days || data.meta_days.some((r) => r.day.startsWith(ym))));
@@ -5141,7 +5223,7 @@ function ReportCard({ data, dm, months, before }) {
   const pm = MON_LONG[+monthKey(R.addDays(ym + '-01', -1)).slice(5) - 1].slice(0, 3);
   const D = (now, prev, fmt, goodUp = true) => { if (!prev) return ''; const pct = Math.round(Math.abs(now / prev - 1) * 100); return html` <span class=${(now >= prev) === goodUp ? 'good' : 'bad'}>${now >= prev ? 'up' : 'down'} ${pct}% vs ${pm} (${fmt(prev)})</span>`; };
   const grade = !g0 || g0.actual == null ? null : g0.status;
-  return html`<section class="panel"><div class="row" style="gap:8px;flex-wrap:wrap"><h2 style="margin:0">Report card</h2><select value=${ym} onChange=${(e) => setSel(e.target.value)}>${opts.slice().reverse().map((k) => html`<option value=${k}>${name(k)}</option>`)}</select><span class="spacer"></span><button class="link small" onClick=${flip}>${open ? 'Hide details' : 'Show details'}</button></div>
+  return html`<section class="panel"><div class="row" style="gap:8px;flex-wrap:wrap"><h2 style="margin:0">Report card</h2><select value=${ym} onChange=${(e) => setSel(e.target.value)}>${opts.slice().reverse().map((k) => html`<option value=${k}>${name(k)}</option>`)}</select><span class="tiny muted" title="Family pay isn't subtracted">${PROFIT_DEF.toLowerCase()}</span><span class="spacer"></span><button class="link small" onClick=${flip}>${open ? 'Hide details' : 'Show details'}</button></div>
     <div class="mp-tiles">
       <div class="mp-tile"><small class="row" style="gap:6px">Profit${g && r.s0.days ? html`<span class=${'gbadge t-' + gradeTone(monthGrade(r.s0.profit, g.lo, g.hi))} style="position:static;height:20px">${monthGrade(r.s0.profit, g.lo, g.hi)}</span>` : ''}</small><b class=${grade === 'hit' || grade === 'crushed' ? 'good' : grade === 'missed' ? 'bad' : ''}>${r.s0.days ? R.money0(r.s0.profit) : '—'}</b><span>${!g.pre ? `Goal ${R.money0(g.lo)}–${R.money0(g.hi)}${grade ? ' · ' + ({ hit: 'Hit', crushed: 'Crushed it', close: 'Close', missed: 'Missed' }[grade] || '') : ''}` : `Before the plan · graded vs the Rebuild goal (${R.money0(g.lo)}–${R.money0(g.hi)})`}${r.s0.days && r.p0.days ? html` · ${D(r.s0.profit, r.p0.profit, R.money0)}` : ''}</span>${r.s0.days && r.s0.days < R.daysBetween(ym + '-01', monthEnd(ym)) + 1 ? html`<span>Numbers for ${r.s0.days} days only</span>` : ''}${(() => { const m = (o) => (o && o.days && o.rev ? { net: o.profit / o.rev * 100, pre: (o.before + o.spend) / o.rev * 100 } : null), a = m(r.s0), b = m(r.p0);
           if (!a) return ''; const dp = (x, y) => (y == null ? '' : html` <span class=${x >= y ? 'good' : 'bad'}>${x >= y ? '↑' : '↓'} ${Math.abs(x - y).toFixed(1)} pts</span>`);
@@ -5150,6 +5232,18 @@ function ReportCard({ data, dm, months, before }) {
       <div class="mp-tile"><small>Best ad</small>${r.best ? html`<b class="good">${R.xroas(r.best.roas)}</b><span>${r.best.name.slice(0, 40)}</span><span>${R.money0(r.best.spend)} spent · ${r.best.buys} buy${r.best.buys === 1 ? '' : 's'}</span>` : html`<span>Not enough spend</span>`}</div>
       <div class="mp-tile"><small>Worst ad</small>${r.worst ? html`<b class="bad">${R.xroas(r.worst.roas)}</b><span>${r.worst.name.slice(0, 40)}</span><span>${R.money0(r.worst.spend)} spent · ${r.worst.buys} buy${r.worst.buys === 1 ? '' : 's'}</span>` : html`<span>Only one ad with $50+ spend</span>`}</div>
     </div>
+    ${open && (() => { const sc = monthScorecard(data, ym); if (!sc) return ''; const pc = (v) => Math.round(v * 100) + '%', sg = (v) => (v >= 0 ? '+' : '−') + R.money0(Math.abs(v));
+      const rows2 = [
+        ['Ad spend per day', `${R.money0(sc.spendDay)}/day over ${sc.days} days in your files`],
+        sc.growth && ['Where the change came from', `${sg(sc.growth.change)}/day vs the month before: ${sg(sc.growth.vert)} existing campaigns (budget changes) · ${sg(sc.growth.fresh)} new campaigns · ${sg(sc.growth.test)} testing${sc.growth.stopped ? ` · ${sg(sc.growth.stopped)} campaigns stopped` : ''}`],
+        sc.testShare != null && ['Testing share', `${pc(sc.testShare)} of ad spend (guideline about 20%)`],
+        (sc.s1.n || sc.s2.n) && ['Graduation', `${sc.s1.n ? `Stage 1: ${sc.s1.pass} of ${sc.s1.n - sc.s1.thin} passed${sc.s1.mid ? ` · ${sc.s1.mid} mid` : ''}${sc.s1.thin ? ` · ${sc.s1.thin} didn't get enough delivery to judge` : ''}` : 'Stage 1: none finished'}${sc.s2.n ? ` · Stage 2: ${sc.s2.held} of ${sc.s2.n} held in Main` : ''}`],
+        (sc.dur[14][1] || sc.dur[30][1]) && ['Durability in Main', `${sc.dur[14][1] ? `first 14 days: ${sc.dur[14][0]} of ${sc.dur[14][1]} made money` : ''}${sc.dur[14][1] && sc.dur[30][1] ? ' · ' : ''}${sc.dur[30][1] ? `first 30 days: ${sc.dur[30][0]} of ${sc.dur[30][1]}` : ''} (ads that went into Main in the last 90 days)`],
+        sc.winter && ['Winter products', `Long Sleeve + Thermal: ${pc(sc.winter.spend)} of ad spend${sc.winter.rev != null ? ` · ${pc(sc.winter.rev)} of Meta-reported sales` : ''}`],
+        r.s0.days && r.s0.rev && ['Margin before ads', `${((r.s0.before + r.s0.spend) / r.s0.rev * 100).toFixed(1)}% · after ads ${(r.s0.profit / r.s0.rev * 100).toFixed(1)}%`],
+        r.s0.days && r.s0.orders && ['Average order', R.money(r.s0.rev / r.s0.orders)],
+      ].filter(Boolean);
+      return html`<div class="scorecard"><div class="tiny muted" style="letter-spacing:.08em;font-weight:800">GROWTH SCORECARD</div>${rows2.map(([k, v]) => html`<div class="scr"><span>${k}</span><b>${v}</b></div>`)}<div class="tiny muted">From your Ads Manager files, logged tests and Goals numbers. For understanding, not automatic changes. Campaigns with "test" in the name count as testing.</div></div>`; })()}
     ${!open ? '' : html`<div class="small"><b>Tests:</b> ${r.tests ? `${r.tests} launched · ${r.passed} passed · ${r.failed} failed` : 'none launched'}</div>
     <div class="small"><b>What changed</b>${r.changes.length ? html`<ul style="margin:2px 0 0;padding-left:18px">${r.changes.slice(0, 6).map((c) => html`<li>${c}</li>`)}</ul>` : ' · nothing logged'}<div class="tiny muted">Full notes are in Learnings → History.</div></div>
     ${r.acts.length > 0 && html`<div class="status live small"><b>What to do next</b><ol style="margin:4px 0 0;padding-left:18px">${r.acts.map((x) => html`<li style="margin:2px 0">${x}</li>`)}</ol></div>`}`}
@@ -5849,6 +5943,7 @@ function PlanPage(ctx) {
       <div class="row"><h1 style="font-size:26px;margin:0">Plan</h1><span class="spacer"></span><button class="btn sm" onClick=${() => setModal({ type: PlanEdit, props: {} })}>Edit</button><button class="btn sm primary" onClick=${() => setModal({ type: PlanTask, props: {} })}>+ To-do</button></div>
       ${sales.map((x) => html`<${SaleAds} data=${data} sale=${x} setModal=${setModal} compact=${true} canHide=${true} />`)}
       <${TodoCheckins} data=${data} reload=${reload} say=${say} />
+      <${StrategicObjectives} reload=${reload} say=${say} />
       <section class="panel phlist"><h2>Coming up</h2>${groups.length ? groups.map((g) => html`<div class=${'phwkl' + (g.k === 'late' ? ' late' : '')}>${g.lbl}</div>${g.items.map(arow)}`) : html`<div class="empty">Nothing planned. Tap + To-do to add something.</div>`}
         ${doneList.length > 0 && html`<button class="link small" style="align-self:flex-start;margin-top:8px" onClick=${() => setShowDone(!showDone)}>${showDone ? 'Hide completed' : `Completed (${doneList.length})`}</button>`}
         ${showDone && doneList.map(arow)}</section>
@@ -5861,6 +5956,7 @@ function PlanPage(ctx) {
     ${plan.isDefault && html`<div class="status live small">This is the plan you described: Long Sleeve now, Thermal (3) + Crew (1) Nov 16, Black Friday, Crew Dec 2, then V-Neck once Thermal is stable. Change anything in Edit plan.</div>`}
     <${SaleAds} data=${data} sale=${saleOn(data)} setModal=${setModal} canHide=${true} />
     <${TodoCheckins} data=${data} reload=${reload} say=${say} />
+    <${StrategicObjectives} reload=${reload} say=${say} />
     <section class="panel"><div class="row"><h2 style="margin:0">Next 6 weeks</h2><span class="spacer"></span><span class="tiny muted">your test slots are shared by all products · dashed = estimated</span></div>
       <${PlanBar} data=${data} plan=${plan} w0=${w0} days=${days} onTickTodo=${(x) => tick(x)} onTick=${(id) => act((p2) => { const t = p2.steps.find((x) => x.id === id); if (t) { t.done = !t.done; t.doneOn = t.done ? td : null; } }, 'Updated')} onEdit=${() => setModal({ type: PlanEdit, props: {} })} /></section>
     <div class="plgrid">
@@ -5872,6 +5968,31 @@ function PlanPage(ctx) {
         ${showDone && doneList.length > 0 && html`<div class="plcomp"><div class="tiny muted" style="margin:8px 0 2px">Completed · cleared 14 days after they’re done</div>${doneList.map((x) => todoRow(x))}</div>`}</section>
         <section class="panel"><h2>How “needs new ads” works</h2><div class="small">A product is flagged when <b>${plan.need.min || 2} or more</b> of the checks are true: Main under ${plan.need.mainX}× break-even (last 7 days), half or more Main ads at C or lower, best Bench backup under ${plan.need.benchMin}, or a Main ad wearing out. You can change these in Edit plan.</div></section></div>
     </div>`;
+}
+// Strategic objectives: the bigger moves agreed for the road to $12k. You set each one's status; the app doesn't act on them.
+const OBJECTIVES = [
+  ['crew', 'Rebuild Crew Neck', 'New Crew creatives through testing so Crew Main is back above break-even before winter demand fades.'],
+  ['spring', 'Prepare spring products (V-Neck, Tank Top)', 'Start testing year-round products now: about a third of test slots at first, more as spring gets close. Tank Top has year-round angles too (undershirt, layering, at home).'],
+  ['repeat', 'Returning customers and repurchase timing', "Look up Shopify's returning-customer rate and how long people wait to buy again. Don't assume a number until it's measured."],
+  ['email', 'Email and retention', 'Grow repeat orders with email.'],
+  ['price', 'Pricing and product margins', 'Review prices and margins with real data before changing any price.'],
+  ['promo', 'Spring and summer promotions', "Plan the occasions ahead (Memorial Day, Father's Day, back-to-school) the way Black Friday was planned."],
+  ['sada', 'Organic sales through Sada’s website', "Grow sales that don't need Meta."],
+  ['channels', 'Other ad channels', 'Lower the dependence on one Meta account (Google Shopping or others).'],
+  ['ops', 'Staffing, inventory and fulfillment for more orders', 'Be ready for 40–70 orders a day before the volume arrives.'],
+];
+const OBJ_STATES = [['todo', 'Not started', 'muted'], ['doing', 'In progress', 'live'], ['done', 'Done', 'pass']];
+function StrategicObjectives({ reload, say }) {
+  const st = R.storeEcon(), cur = st.objectives || {};
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem('adlab-obj-open') === '1'; } catch (e) { return false; } });
+  const flip = () => { setOpen(!open); try { localStorage.setItem('adlab-obj-open', open ? '0' : '1'); } catch (e) {} };
+  const set = async (k, status) => { const next = { ...R.storeEcon(), objectives: { ...cur, [k]: { ...(cur[k] || {}), status, on: R.today() } } }; await be.saveStore(next); R.setStoreEcon(next); await reload(); say('Updated'); };
+  const n = OBJECTIVES.filter(([k]) => (cur[k] || {}).status === 'done').length, doing = OBJECTIVES.filter(([k]) => (cur[k] || {}).status === 'doing').length;
+  return html`<section class="panel"><div class="row"><h2 style="margin:0">Strategic objectives</h2><span class="tiny muted">${doing} in progress · ${n} of ${OBJECTIVES.length} done</span><span class="spacer"></span><button class="link small" onClick=${flip}>${open ? 'Hide' : 'Show'}</button></div>
+    ${open && html`<div class="tiny muted">The bigger moves for the road to $12k. You set the status; nothing here changes ads or budgets.</div>
+      ${OBJECTIVES.map(([k, t, d]) => { const v = (cur[k] || {}).status || 'todo'; return html`<div class="objrow"><div class="grow"><b class="small">${t}</b><div class="tiny muted">${d}</div></div>
+        <div class="objseg">${OBJ_STATES.map(([sk, sl]) => html`<button class=${v === sk ? 'on o-' + sk : ''} onClick=${() => v !== sk && set(k, sk)}>${sl}</button>`)}</div></div>`; })}`}
+  </section>`;
 }
 // A to-do on the plan: a name, a day (or from–to), and which row it sits on (a sale or a product).
 function PlanTask({ data, close, reload, say }) {
@@ -5926,7 +6047,8 @@ function PlanEdit({ data, close, reload, say }) {
             ${F('Offer', html`<input class="inp" value=${s.offer || ''} placeholder="e.g. 15% off 2+ packs" onInput=${(e) => up(i, { offer: e.target.value })} />`, true)}
             ${F('Last test launch', html`<input class="inp" type="date" value=${s.lastLaunch || (s.start ? R.addDays(s.start, -8) : '')} onInput=${(e) => up(i, { lastLaunch: e.target.value || null })} />`)}
             ${F('Starts', html`<input class="inp" type="date" value=${s.start} onInput=${(e) => up(i, { start: e.target.value })} />`)}
-            ${F('Off the morning of', html`<input class="inp" type="date" value=${s.end} onInput=${(e) => up(i, { end: e.target.value })} />`)}`
+            ${F('Off the morning of', html`<input class="inp" type="date" value=${s.end} onInput=${(e) => up(i, { end: e.target.value })} />`)}
+            <label class="chk pledchk" title="A major promotion's month doesn't count toward Prove (two normal months at $2,000+)."><input type="checkbox" checked=${s.major !== false} onChange=${(e) => up(i, { major: e.target.checked })} /> Major promotion</label>`
           : html`
             ${F('When', html`<select class="inp" value=${s.when ? 'stable:' + s.when.pid : 'date'} onChange=${(e) => (e.target.value === 'date' ? up(i, { when: null, start: s.start || R.addDays(R.today(), 7) }) : up(i, { when: { type: 'stable', pid: e.target.value.slice(7) }, start: null }))}>
               <option value="date">On a date</option>${prods.filter((x) => x.id !== s.pid).map((x) => html`<option value=${'stable:' + x.id}>When ${x.name} is stable</option>`)}</select>`, 'when')}
@@ -5959,6 +6081,16 @@ function runningOrder(data, products) {
   return products.slice().sort((a, b) => { const x = m.get(a.id), y = m.get(b.id); if (x && y) return x.localeCompare(y) || a.sort - b.sort; if (x) return -1; if (y) return 1; return a.sort - b.sort; });
 }
 // A sale's "To" date is the morning you turn it off, so its last full selling day is the day before.
+// A month "had a major sale" when any sale on your Plan marked as a major promotion has a day in it.
+// You mark it in Edit plan (on by default for a new sale).
+function majorSaleIn(data, ym) { const a = ym + '-01', b = monthEnd(ym); return planOf(data).steps.some((x) => x.kind === 'sale' && x.major !== false && x.start && x.start <= b && (saleLastDay(x) || x.start) >= a); }
+// Winter products: Long Sleeve and Thermal. Their share of Meta ad spend and Meta-reported sales over a date range.
+const WINTER_KINDS = ['long', 'thermal'];
+function winterShare(data, a, b) {
+  const kindOf = new Map(data.products.map((p) => [p.id, p.kind])); let sp = 0, rv = 0, wsp = 0, wrv = 0;
+  for (const r of data.meta_days) { if (r.day < a || r.day > b) continue; const ad = adForName(data, r.ad_name); if (ad && ad.stage === 'seasonal') continue; const k = ad ? kindOf.get(ad.product_id) : null; const s1 = +r.spend || 0, r1 = +r.revenue || 0; sp += s1; rv += r1; if (k && WINTER_KINDS.includes(k)) { wsp += s1; wrv += r1; } }
+  return sp ? { spend: wsp / sp, rev: rv ? wrv / rv : null, total: sp } : null;
+}
 const saleLastDay = (s) => (s.end && s.start && s.end > s.start ? R.addDays(s.end, -1) : s.end);
 // A sale ad is "done" (goes to History) once you turn it off, or once its sale is over.
 function saleAdDone(data, a) { const t = a.tags || {}; if (t.off || !t.sale) return true; const st = planOf(data).steps.find((x) => x.id === t.sale); return !st || saleLastDay(st) < R.today(); }

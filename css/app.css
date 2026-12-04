@@ -362,7 +362,7 @@ table.stats tr.click{cursor:pointer} table.stats tr.click:hover td{background:va
 .gbar>i.good{background:var(--pass)}.gbar>i.warn{background:var(--mid)}.gbar>i.bad{background:var(--fail)}
 .gbar>b{position:absolute;top:-3px;width:2px;height:14px;background:var(--soft);border-radius:1px}
 .goalrow{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
-.stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .stages>div{border:1px solid var(--line);border-radius:10px;padding:8px;font-size:12px;color:var(--muted);min-width:0}
 .stages>div.on{border-color:var(--accent);color:var(--ink);background:var(--panel2)}
 .stages b{display:block;color:var(--ink);font-size:13px}
