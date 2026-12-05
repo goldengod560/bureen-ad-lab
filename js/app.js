@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=313';
-import * as R from './rules.js?v=313';
-import { importHistory } from './importer.js?v=313';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=313';
+import { createBackend } from './data.js?v=314';
+import * as R from './rules.js?v=314';
+import { importHistory } from './importer.js?v=314';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=314';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -3557,7 +3557,7 @@ function MainVsTesting({ data, start, end, econ }) {
       ${line('Cost per purchase', (o) => (o.purchases ? R.money(o.cpa) : '—'))}
     </tbody></table></div>
     <div class="mvbar">${cols.map(([k, l]) => html`<i class=${'mv-' + k} style=${`width:${(S[k].spend / tot * 100).toFixed(1)}%`} title=${l}></i>`)}</div>
-    <div class="row small"><span><b>Main ${Math.round(S.main.spend / tot * 100)}%</b></span><span class="spacer"></span><span><b class="mvt-t">Testing ${Math.round(ts * 100)}%</b> <span class="tiny muted">guideline about 20%</span></span></div>
+    <div class="row small"><span><b>Main ${Math.round(S.main.spend / tot * 100)}%</b></span>${S.sale.spend ? html`<span style="margin-left:14px"><b style="color:#FF4D8D">Sale ${Math.round(S.sale.spend / tot * 100)}%</b> <span class="tiny muted">Black Friday and other sale ads</span></span>` : ''}<span class="spacer"></span><span><b class="mvt-t">Testing ${Math.round(ts * 100)}%</b> <span class="tiny muted">guideline about 20%</span></span></div>
     <div class="tiny muted">Meta-reported sales and ROAS (green above the store break-even ${be ? R.xroas(be) : ''}). Campaigns with "test" in the name count as Testing. Meta's numbers show how each part performs, not how much extra profit testing adds.</div>
     <button class="link small" style="align-self:flex-start" onClick=${flip}>${fun ? 'Hide' : 'Show'} from ad to order (where people drop off)</button>
     ${fun && html`<${AdFunnel} data=${data} start=${start} end=${end} inner=${true} />`}
