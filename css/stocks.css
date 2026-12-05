@@ -615,3 +615,4 @@ button.sktarget{display:flex;flex-direction:column;text-align:left;width:100%;cu
 .mvbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--panel2)}.mvbar i{display:block;height:100%}.mv-main{background:#4A8CFF}.mv-test{background:#FFC94A}.mv-sale{background:#FF4D8D}.mvt-t{color:#FFC94A}
 .fnin{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px}
 .grid2:has(>.gcol){align-items:stretch}.grid2>.gcol>.panel:last-child{flex:1}.grid2:has(>.gcol)>.panel{height:100%}
+.posp{display:flex;flex-direction:column}.poslist{display:flex;flex-direction:column;gap:inherit}.poslist.fit{flex:1 1 0;min-height:480px;contain:size;overflow:hidden}

@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=315';
-import * as R from './rules.js?v=315';
-import { importHistory } from './importer.js?v=315';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=315';
+import { createBackend } from './data.js?v=316';
+import * as R from './rules.js?v=316';
+import { importHistory } from './importer.js?v=316';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=316';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -3524,13 +3524,18 @@ function Positions({ rows, data, setModal }) {
     buys: (a, b) => b.t.purchases - a.t.purchases, cpa: (a, b) => (a.t.purchases ? a.t.spend / a.t.purchases : 1e9) - (b.t.purchases ? b.t.spend / b.t.purchases : 1e9),
     new: (a, b) => when(b.ad).localeCompare(when(a.ad)), old: (a, b) => when(a.ad).localeCompare(when(b.ad)), signal: (a, b) => (SIGO[(a.sg || {}).k] ?? 9) - (SIGO[(b.sg || {}).k] ?? 9) || b.t.spend - a.t.spend }[sort] || ((a, b) => b.t.spend - a.t.spend);
   list.sort(cmp);
-  const shown = all ? list : list.slice(0, 8);
-  return html`<section class="panel"><div class="row" style="gap:8px;flex-wrap:wrap"><h2 style="margin:0">Positions · signals</h2><span class="spacer"></span>
+  // Show as many rows as fit the card's height (it matches the cards beside it), then "Show all" for the rest.
+  const boxRef = useRef(null), [fit, setFit] = useState(8);
+  useEffect(() => { const el = boxRef.current; if (!el || all || typeof ResizeObserver === 'undefined') return;
+    const calc = () => { const h = el.clientHeight, kids = [...el.children]; let n = 0; for (const k of kids) { if (k.offsetTop - el.offsetTop + k.offsetHeight <= h + 1) n++; else break; } setFit(Math.max(3, n)); };
+    const ro = new ResizeObserver(calc); ro.observe(el); calc(); return () => ro.disconnect(); }, [all, list.length, sort, only]);
+  const shown = all ? list : list.slice(0, Math.max(fit, 3));
+  return html`<section class="panel posp"><div class="row" style="gap:8px;flex-wrap:wrap"><h2 style="margin:0">Positions · signals</h2><span class="spacer"></span>
       <select class="inp" style="width:auto;min-height:34px" aria-label="Which ads" value=${only} onChange=${(e) => setOnly(e.target.value)}><option value="live">Live (Main + Testing)</option><option value="main">Main</option><option value="testing">Testing</option><option value="all">Every ad that spent</option></select>
       <select class="inp" style="width:auto;min-height:34px" aria-label="Sort by" value=${sort} onChange=${(e) => setSort(e.target.value)}>${POS_SORT.map(([k, l]) => html`<option value=${k}>${l}</option>`)}</select></div>
-    ${shown.map((r) => html`<button class="skrow" onClick=${() => setModal({ type: AdDetail, props: { adId: r.ad.id } })}><${Media} path=${r.ad.media_path} type=${r.ad.media_type} poster=${r.ad.tags && r.ad.tags.poster} cls="round" /><span class="grow"><b class="ell">${r.ad.base_name}</b><span class="sigrow"><${SigChip} s=${r.sg} />${sort === 'new' || sort === 'old' ? html`<span class="tiny muted">live ${mdLabel(when(r.ad))}</span>` : ''}</span></span><span class="small muted">${R.money0(r.t.spend)}${sort === 'buys' || sort === 'cpa' ? ` · ${Math.round(r.t.purchases)} buys` : ''}</span>${roasPill(r.t.spend ? r.t.roas : null)}</button>`)}
+    <div class=${'poslist' + (all ? '' : ' fit')} ref=${boxRef}>${(all ? list : list).map((r, ix) => html`<button class="skrow" style=${!all && ix >= fit ? 'visibility:hidden' : ''} onClick=${() => setModal({ type: AdDetail, props: { adId: r.ad.id } })}><${Media} path=${r.ad.media_path} type=${r.ad.media_type} poster=${r.ad.tags && r.ad.tags.poster} cls="round" /><span class="grow"><b class="ell">${r.ad.base_name}</b><span class="sigrow"><${SigChip} s=${r.sg} />${sort === 'new' || sort === 'old' ? html`<span class="tiny muted">live ${mdLabel(when(r.ad))}</span>` : ''}</span></span><span class="small muted">${R.money0(r.t.spend)}${sort === 'buys' || sort === 'cpa' ? ` · ${Math.round(r.t.purchases)} buys` : ''}</span>${roasPill(r.t.spend ? r.t.roas : null)}</button>`)}</div>
     ${!list.length && html`<div class="empty">No ads like that in this range.</div>`}
-    ${list.length > 8 && html`<button class="link small" style="align-self:flex-start" onClick=${() => setAll(!all)}>${all ? 'Show less' : `Show all ${list.length}`}</button>`}</section>`;
+    ${(all || fit < list.length) && list.length > 3 && html`<button class="link small" style="align-self:flex-start" onClick=${() => setAll(!all)}>${all ? 'Show less' : `Show all ${list.length}`}</button>`}</section>`;
 }
 
 // Main vs Testing: how the ad budget splits between the campaigns that run proven ads and the test campaigns, and how each
