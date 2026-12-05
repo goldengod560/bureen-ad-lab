@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=308';
-import * as R from './rules.js?v=308';
-import { importHistory } from './importer.js?v=308';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=308';
+import { createBackend } from './data.js?v=309';
+import * as R from './rules.js?v=309';
+import { importHistory } from './importer.js?v=309';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=309';
 
 const html = htm.bind(h);
 const be = createBackend();

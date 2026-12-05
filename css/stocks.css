@@ -602,3 +602,4 @@ button.sktarget{display:flex;flex-direction:column;text-align:left;width:100%;cu
 .objseg{display:flex;gap:4px;flex:none}.objseg button{border:1px solid var(--line);background:none;color:var(--muted);border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer}
 .objseg button.on.o-todo{color:var(--ink);border-color:var(--line2)}.objseg button.on.o-doing{color:#FFC94A;border-color:#FFC94A}.objseg button.on.o-done{background:var(--pass);border-color:var(--pass);color:#04101F}
 @media (max-width:700px){.objseg button{flex:1}}
+.li>.chip{flex:none;white-space:nowrap}
