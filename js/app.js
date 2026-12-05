@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=310';
-import * as R from './rules.js?v=310';
-import { importHistory } from './importer.js?v=310';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=310';
+import { createBackend } from './data.js?v=311';
+import * as R from './rules.js?v=311';
+import { importHistory } from './importer.js?v=311';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=311';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -3523,6 +3523,27 @@ function Positions({ rows, data, setModal }) {
     ${list.length > 8 && html`<button class="link small" style="align-self:flex-start" onClick=${() => setAll(!all)}>${all ? 'Show less' : `Show all ${list.length}`}</button>`}</section>`;
 }
 
+// Where people drop off between seeing an ad and buying, for the same dates, against the same number of days before.
+// All from your Ads Manager files (sale ads included: it's every ad you ran).
+function AdFunnel({ data, start, end }) {
+  const last = lastMetaDay(data); if (!last) return null;
+  const b = end > last ? last : end; if (b < start) return null;
+  const n = R.daysBetween(start, b) + 1, pb = R.addDays(start, -1), pa = R.addDays(pb, -(n - 1));
+  const c = sumRows(data.meta_days.filter((r) => r.day >= start && r.day <= b)), q = sumRows(data.meta_days.filter((r) => r.day >= pa && r.day <= pb));
+  if (!c.impressions) return null;
+  const steps = [['Saw an ad', 'impressions'], ['Clicked', 'link_clicks'], ['Added to cart', 'adds_to_cart'], ['Started checkout', 'checkouts'], ['Bought', 'purchases']];
+  const rate = (o, i) => (i && o[steps[i - 1][1]] ? o[steps[i][1]] / o[steps[i - 1][1]] : null);
+  const fmt = (v) => (v == null ? '—' : v < 0.1 ? (v * 100).toFixed(2) + '%' : (v * 100).toFixed(1) + '%');
+  const mx = Math.log10(Math.max(10, c.impressions));
+  // Biggest drop relative to the period before: the step worth looking at.
+  let worst = null; steps.forEach((st, i) => { if (!i) return; const a = rate(c, i), z = rate(q, i); if (a != null && z) { const d = a / z - 1; if (!worst || d < worst.d) worst = { i, d }; } });
+  return html`<section class="panel"><div class="row"><h2 style="margin:0">From ad to order</h2><span class="spacer"></span><span class="tiny muted">${mdLabel(start)}–${mdLabel(b)} · Meta</span></div>
+    ${steps.map(([l, k], i) => { const v = c[k] || 0, r = rate(c, i), rq = rate(q, i), w = v ? Math.max(2, Math.log10(Math.max(1, v)) / mx * 100) : 0;
+      return html`<div class="fnl"><div class="row small"><span>${l}</span><span class="spacer"></span><b class="mono">${Math.round(v).toLocaleString()}</b>${i ? html`<span class="fnr mono">${fmt(r)}${rq != null && r != null ? html` <span class=${'tiny ' + (r >= rq ? 'pos' : 'neg')}>${r >= rq ? '▲' : '▼'}</span>` : ''}</span>` : html`<span class="fnr tiny muted">step rate</span>`}</div><div class="fnbar"><i style=${`width:${w.toFixed(0)}%`}></i></div></div>`; })}
+    <div class="tiny muted">${c.link_clicks ? `Cost per click ${R.money(c.spend / c.link_clicks)}` : ''}${c.purchases ? ` · cost per purchase ${R.money(c.spend / c.purchases)}` : ''}${c.impressions ? ` · CPM ${R.money(c.spend / c.impressions * 1000)}` : ''}${q.impressions ? ` · arrows vs the ${n} days before` : ''}</div>
+    ${worst && worst.d < -0.1 && html`<div class="tiny warnt">Biggest drop vs before: ${steps[worst.i - 1][0].toLowerCase()} → ${steps[worst.i][0].toLowerCase()} (${Math.round(-worst.d * 100)}% lower). ${worst.i === 1 ? 'Usually the ad itself: hook or picture.' : worst.i === 2 ? 'Usually the product page or price.' : 'Usually the cart or checkout (shipping cost, payment).'}</div>`}
+  </section>`;
+}
 // =================== Stocks look: Market data (Stats) ===================
 function StockStatsTop({ cur, prev, n, start, end, data, econ }) {
   const sb = R.storeBE(econ), sto = R.storeEcon();
@@ -4777,7 +4798,7 @@ function Stats(ctx) {
       <div class="tile"><div class="k">Orders · AOV</div><div class="v">${cur.hasShop ? cur.orders : '—'} <small>· ${R.money(cur.aov)}</small></div>${live && html`<div class="s"><span class="livet">LIVE</span> includes today so far</div>`}<div class="s"><${Delta} now=${cur.orders} prev=${prev.orders} /> orders</div></div>
       <div class="tile"><div class="k">Meta ROAS · CPA</div><div class="v">${R.xroas(cur.roas)} <small>· ${R.money(cur.cpa)}</small></div>${cutTxt && html`<div class="s"><span class="cutt">FULL DAYS</span> ${cutTxt}</div>`}<div class="s">${Math.round(cur.metaBuys)} Meta-reported buys</div></div>
     </section>
-    ${LOOK === 'stocks' && html`<div class="grid2"><${StockStatsTop} cur=${cur} start=${start} end=${end} data=${data} econ=${econ} /><${Positions} rows=${adRows} data=${data} setModal=${setModal} /></div>`}
+    ${LOOK === 'stocks' && html`<div class="grid2"><div class="gcol"><${StockStatsTop} cur=${cur} start=${start} end=${end} data=${data} econ=${econ} /><${AdFunnel} data=${data} start=${start} end=${end} /></div><${Positions} rows=${adRows} data=${data} setModal=${setModal} /></div>`}
     <div class="grid2">
       <section class="panel"><h2>Sales and ad spend</h2><${LineChart} labels=${labels} marks=${labels.map((d) => marksOn(calendarOf(data), d))} fmt=${(v, ax) => (ax ? '$' + Math.round(v) : R.money0(v))} series=${[{ name: 'Sales, no tax (Shopify)', color: '#3D8BFF', values: revS }, { name: 'Ad spend (Meta)', color: '#C2669E', values: spS }]} /></section>
       <section class="panel"><h2>MER by day</h2><${LineChart} labels=${labels} marks=${labels.map((d) => marksOn(calendarOf(data), d))} fmt=${(v) => v.toFixed(2) + 'x'} refLine=${bev.roas ? { value: bev.roas, label: 'Store break-even ' + R.xroas(bev.roas) + (bev.estimated ? ' (est.)' : '') } : null} series=${[{ name: 'MER', color: '#3D8BFF', values: merS }]} /></section>
