@@ -609,3 +609,4 @@ button.sktarget{display:flex;flex-direction:column;text-align:left;width:100%;cu
 .pgrow .tdot{display:inline-block!important;width:9px;height:9px;margin-right:8px;vertical-align:0}
 @media (max-width:700px){.pgrow .pgbar{display:none}.pgrow td:not(:first-child){white-space:nowrap}}
 .fnl{display:flex;flex-direction:column;gap:4px;padding:4px 0}.fnr{min-width:78px;text-align:right}.fnbar{height:8px;border-radius:4px;background:var(--panel2);overflow:hidden}.fnbar i{display:block;height:100%;background:#4A8CFF;border-radius:4px}
+@media (max-width:700px){.pgrow>.row{flex-wrap:wrap;gap:8px}}

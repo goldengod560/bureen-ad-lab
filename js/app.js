@@ -1,10 +1,10 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { createBackend } from './data.js?v=311';
-import * as R from './rules.js?v=311';
-import { importHistory } from './importer.js?v=311';
-import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=311';
+import { createBackend } from './data.js?v=312';
+import * as R from './rules.js?v=312';
+import { importHistory } from './importer.js?v=312';
+import { readMetaFile, rowsForAd, sumRows, normName, readTable, namesOf, looseName } from './metafile.js?v=312';
 
 const html = htm.bind(h);
 const be = createBackend();
@@ -31,17 +31,27 @@ function Toast({ msg }) { return msg ? html`<div class="toast" role="status">${m
 // Product growth & seasonal transition: each product's share of ad spend, Meta ROAS and buys over the last 28 days in your
 // files, against the 28 days before. Winter products (Long Sleeve, Thermal) vs year-round, so the spring change is visible.
 function ProductGrowth({ data }) {
+  const [rng, setRng] = useState(() => { try { return localStorage.getItem('adlab-pg-rng') || '28'; } catch (e) { return '28'; } });
+  const pick = (v) => { setRng(v); try { localStorage.setItem('adlab-pg-rng', v); } catch (e) {} };
   const last = lastMetaDay(data); if (!last) return null;
-  const a = R.addDays(last, -27), pa = R.addDays(last, -55), pb = R.addDays(last, -28);
+  // The dates: last 7 or 28 days in your files, this month so far, or last month, each against the same length just before
+  // (last month against the month before it).
+  let a, b = last;
+  if (rng === 'mtd') a = last.slice(0, 8) + '01';
+  else if (rng === 'lm') { b = R.addDays(last.slice(0, 8) + '01', -1); a = b.slice(0, 8) + '01'; }
+  else a = R.addDays(last, -(+rng - 1));
+  const pb = R.addDays(a, -1), pa = rng === 'lm' ? pb.slice(0, 8) + '01' : R.addDays(pb, -R.daysBetween(a, b));
   const byProd = (from, to) => { const m = new Map(); for (const r of data.meta_days) { if (r.day < from || r.day > to) continue; const ad = adForName(data, r.ad_name); if (!ad || ad.stage === 'seasonal') continue; const o = m.get(ad.product_id) || { spend: 0, revenue: 0, purchases: 0 }; o.spend += +r.spend || 0; o.revenue += +r.revenue || 0; o.purchases += +r.purchases || 0; m.set(ad.product_id, o); } return m; };
-  const cur = byProd(a, last), prev = byProd(pa, pb), tot = [...cur.values()].reduce((t, o) => t + o.spend, 0), ptot = [...prev.values()].reduce((t, o) => t + o.spend, 0);
-  if (!tot) return null;
+  const cur = byProd(a, b), prev = byProd(pa, pb), tot = [...cur.values()].reduce((t, o) => t + o.spend, 0), ptot = [...prev.values()].reduce((t, o) => t + o.spend, 0);
+  const empty = !tot;
   const rows = data.products.filter((p) => !p.archived).map((p) => { const c = cur.get(p.id), q = prev.get(p.id), be = R.econOf(p).opBE;
     return { p, be, winter: WINTER_KINDS.includes(p.kind), share: c ? c.spend / tot : 0, pshare: q && ptot ? q.spend / ptot : 0, roas: c && c.spend ? c.revenue / c.spend : null, proas: q && q.spend ? q.revenue / q.spend : null, buys: c ? c.purchases : 0, spend: c ? c.spend : 0 }; })
     .sort((x, y) => y.spend - x.spend || x.p.name.localeCompare(y.p.name));
   const w = rows.filter((r) => r.winter).reduce((t, r) => t + r.share, 0), pw = rows.filter((r) => r.winter).reduce((t, r) => t + r.pshare, 0);
   const pts = (x, y) => { const d = Math.round((x - y) * 100); return d === 0 ? html`<span class="tiny muted">same</span>` : html`<span class="tiny muted">${d > 0 ? '▲' : '▼'} ${Math.abs(d)} pts</span>`; };
-  return html`<section class="panel pgrow"><div class="row"><h2 style="margin:0">Product growth & seasonal transition</h2><span class="spacer"></span><span class="tiny muted">${mdLabel(a)}–${mdLabel(last)} · Meta</span></div>
+  return html`<section class="panel pgrow"><div class="row"><h2 style="margin:0">Product growth & seasonal transition</h2><span class="spacer"></span><div class="objseg">${[['7', '7 days'], ['28', '28 days'], ['mtd', 'This month'], ['lm', 'Last month']].map(([k, l]) => html`<button class=${rng === k ? 'on o-todo' : ''} onClick=${() => pick(k)}>${l}</button>`)}</div></div>
+    <div class="tiny muted">${mdLabel(a)}–${mdLabel(b)} vs ${mdLabel(pa)}–${mdLabel(pb)} · from your Ads Manager files</div>
+    ${empty ? html`<div class="empty">No ad spend in your files for these dates.</div>` : html`
     <div class="tscroll"><table class="t"><thead><tr><th>Product</th><th>Share of spend</th><th>ROAS</th><th>Buys</th></tr></thead><tbody>
       ${rows.map((r) => html`<tr class=${r.spend ? '' : 'dim'}><td><i class=${'tdot k-' + r.p.kind}></i>${r.p.name}${r.winter ? html` <span class="tiny muted">winter</span>` : ''}</td>
         <td>${r.spend ? html`<div class="pgbar"><i style=${`width:${Math.max(2, r.share * 100).toFixed(0)}%`}></i></div><span class="mono">${Math.round(r.share * 100)}%</span> ${ptot ? pts(r.share, r.pshare) : ''}` : html`<span class="muted small">not running</span>`}</td>
@@ -50,7 +60,7 @@ function ProductGrowth({ data }) {
     </tbody></table></div>
     <div class="pgsplit"><div class="pgw" style=${`width:${(w * 100).toFixed(0)}%`}></div></div>
     <div class="row small"><span><b>Winter ${Math.round(w * 100)}%</b> ${ptot ? pts(w, pw) : ''}</span><span class="spacer"></span><span><b>Year-round ${Math.round((1 - w) * 100)}%</b></span></div>
-    <div class="tiny muted">Transition check: winter under half of ad spend ${w < 0.5 ? '✓' : `(now ${Math.round(w * 100)}%)`}. ROAS is Meta-reported, green above that product's break-even. Sale ads are left out. For watching the mix, not a budget rule.</div>
+    <div class="tiny muted">Share of spend: each product's part of all ad spend in these dates (▲▼ = change in points vs the dates before). Transition check: winter under half of ad spend ${w < 0.5 ? '✓' : `(now ${Math.round(w * 100)}%)`}. ROAS is Meta-reported, green above that product's break-even. Sale ads are left out. For watching the mix, not a budget rule.</div>`}
   </section>`;
 }
 // A small JPEG copy of an image for thumbnails, so lists don't download full-size originals.
