@@ -610,3 +610,8 @@ button.sktarget{display:flex;flex-direction:column;text-align:left;width:100%;cu
 @media (max-width:700px){.pgrow .pgbar{display:none}.pgrow td:not(:first-child){white-space:nowrap}}
 .fnl{display:flex;flex-direction:column;gap:4px;padding:4px 0}.fnr{min-width:78px;text-align:right}.fnbar{height:8px;border-radius:4px;background:var(--panel2);overflow:hidden}.fnbar i{display:block;height:100%;background:#4A8CFF;border-radius:4px}
 @media (max-width:700px){.pgrow>.row{flex-wrap:wrap;gap:8px}}
+.mwpct{min-width:52px;text-align:right;color:var(--muted);font-size:12px;margin-left:10px}
+.mvt td:not(:first-child),.mvt th:not(:first-child){text-align:right}.mvt td:first-child{color:var(--muted)}
+.mvbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--panel2)}.mvbar i{display:block;height:100%}.mv-main{background:#4A8CFF}.mv-test{background:#FFC94A}.mv-sale{background:#FF4D8D}.mvt-t{color:#FFC94A}
+.fnin{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+.grid2:has(>.gcol){align-items:stretch}.grid2>.gcol>.panel:last-child{flex:1}.grid2:has(>.gcol)>.panel{height:100%}
