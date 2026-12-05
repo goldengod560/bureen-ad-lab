@@ -603,3 +603,8 @@ button.sktarget{display:flex;flex-direction:column;text-align:left;width:100%;cu
 .objseg button.on.o-todo{color:var(--ink);border-color:var(--line2)}.objseg button.on.o-doing{color:#FFC94A;border-color:#FFC94A}.objseg button.on.o-done{background:var(--pass);border-color:var(--pass);color:#04101F}
 @media (max-width:700px){.objseg button{flex:1}}
 .li>.chip{flex:none;white-space:nowrap}
+.gcol{display:flex;flex-direction:column;gap:inherit;min-width:0}.gcol>.panel{margin:0}
+.pgrow td{vertical-align:middle}.pgrow tr.dim td{opacity:.55}.pgbar{display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--panel2);margin-right:8px;vertical-align:middle;overflow:hidden}.pgbar i{display:block;height:100%;background:var(--accent)}
+.pgsplit{height:8px;border-radius:4px;background:#5B8DEF;overflow:hidden;margin-top:6px}.pgw{height:100%;background:#FFC94A}
+.pgrow .tdot{display:inline-block!important;width:9px;height:9px;margin-right:8px;vertical-align:0}
+@media (max-width:700px){.pgrow .pgbar{display:none}.pgrow td:not(:first-child){white-space:nowrap}}
